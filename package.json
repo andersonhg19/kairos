@@ -1,0 +1,23 @@
+{
+  "name": "kairos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Kairós — temporizador Pomodoro. PWA sin dependencias, funciona sin internet.",
+  "scripts": {
+    "servir": "node servidor.js",
+    "iconos": "node herramientas/generar-iconos.js",
+    "sw": "node herramientas/generar-sw.js",
+    "validar": "node pruebas/validar-datos.js",
+    "motor": "node pruebas/prueba-motor.js",
+    "humo": "node pruebas/prueba-humo.js",
+    "visual": "node pruebas/prueba-visual.js",
+    "regresiones": "node pruebas/prueba-regresiones.js",
+    "pwa": "node pruebas/prueba-pwa.js",
+    "test": "node pruebas/validar-datos.js && node pruebas/prueba-motor.js && node pruebas/prueba-humo.js",
+    "qa": "node pruebas/validar-datos.js && node pruebas/prueba-motor.js && node pruebas/prueba-humo.js && node pruebas/prueba-visual.js && node pruebas/prueba-regresiones.js && node pruebas/prueba-pwa.js"
+  },
+  "devDependencies": {
+    "jsdom": "^26.0.0",
+    "playwright": "^1.62.1"
+  }
+}

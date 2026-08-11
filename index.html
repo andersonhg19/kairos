@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kairós</title>
+<meta name="description" content="Temporizador Pomodoro: enfoque, descansos y registro. Funciona sin internet.">
+<meta name="theme-color" content="#0A0E14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kairós">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/iconos/icono-180.png">
+<link rel="icon" href="assets/iconos/icono-180.png">
+<link rel="stylesheet" href="assets/css/estilos.css">
+</head>
+<body>
+
+<a class="salto-contenido" href="#contenido">Saltar al contenido</a>
+
+<header class="barra-superior">
+  <h1 class="titulo-barra" id="tituloBarra">Kairós</h1>
+  <button class="btn-icono" id="btnAjustes" aria-label="Abrir ajustes" aria-expanded="false"
+          aria-controls="panelAjustes">
+    <span aria-hidden="true">⚙</span>
+  </button>
+</header>
+
+<!-- ================= PANEL DE AJUSTES ================= -->
+<section class="panel-ajustes" id="panelAjustes" hidden aria-label="Ajustes">
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Preajustes</h2>
+    <div class="rejilla-presets" id="presets"></div>
+  </div>
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Duraciones</h2>
+    <div id="ajustesDuraciones"></div>
+    <p class="nota-ajuste" id="notaCiclo"></p>
+  </div>
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Encadenado</h2>
+    <label class="interruptor">
+      <input type="checkbox" id="chkAutoDescanso">
+      <span>Empezar el descanso solo, al terminar el pomodoro</span>
+    </label>
+    <label class="interruptor">
+      <input type="checkbox" id="chkAutoEnfoque">
+      <span>Empezar el siguiente pomodoro solo, al terminar el descanso</span>
+    </label>
+    <p class="nota-ajuste">
+      El descanso encadenado viene activado porque el método lo considera
+      obligatorio. El pomodoro siguiente no: conviene decidir a conciencia
+      qué vas a hacer antes de arrancarlo.
+    </p>
+  </div>
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Avisos</h2>
+    <label class="interruptor">
+      <input type="checkbox" id="chkSonido">
+      <span>Sonar al cambiar de fase</span>
+    </label>
+    <label class="interruptor">
+      <input type="checkbox" id="chkVibrar">
+      <span>Vibrar al cambiar de fase</span>
+    </label>
+    <label class="interruptor">
+      <input type="checkbox" id="chkPantalla">
+      <span>Mantener la pantalla encendida mientras corre</span>
+    </label>
+    <div class="fila-botones">
+      <button class="btn-ajuste" id="btnNotificaciones">Activar notificaciones</button>
+    </div>
+    <p class="nota-ajuste" id="estadoNotificaciones" aria-live="polite"></p>
+    <p class="nota-ajuste">
+      El sonido necesita que toques algo primero: los navegadores no dejan
+      sonar a una página con la que nadie ha interactuado. Con darle a
+      «Empezar» ya queda desbloqueado.
+    </p>
+  </div>
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Vista</h2>
+    <div class="fila-botones">
+      <button class="btn-ajuste" id="btnLetraMenos" aria-label="Reducir tamaño de letra">A −</button>
+      <output class="valor-ajuste" id="valorLetra" aria-live="polite">100%</output>
+      <button class="btn-ajuste" id="btnLetraMas" aria-label="Aumentar tamaño de letra">A +</button>
+    </div>
+    <div class="fila-botones fila-temas">
+      <button class="btn-ajuste" data-tema="oscuro">Oscuro</button>
+      <button class="btn-ajuste" data-tema="claro">Claro</button>
+      <button class="btn-ajuste" data-tema="maximo">Máximo</button>
+    </div>
+  </div>
+
+  <div class="grupo-ajuste">
+    <h2 class="titulo-ajuste">Tus datos: dónde se guardan</h2>
+    <p class="nota-ajuste">
+      Las tareas, los pomodoros y el registro se guardan
+      <strong>solo en este dispositivo</strong>, en el almacén del navegador.
+      No se envían a ningún servidor y funcionan sin internet.
+    </p>
+    <p class="nota-ajuste" id="resumenDatos" aria-live="polite"></p>
+    <div class="fila-botones">
+      <button class="btn-ajuste" id="btnExportar">Descargar copia</button>
+      <button class="btn-ajuste" id="btnBorrarDatos">Borrar lo guardado</button>
+    </div>
+  </div>
+
+  <p class="nota-ajuste" id="versionApp"></p>
+</section>
+
+<!-- Aviso de versión nueva del service worker -->
+<div class="aviso-nueva" id="avisoNueva" hidden role="status">
+  <span>Hay una versión nueva de Kairós.</span>
+  <button class="btn-ajuste" id="btnActualizar">Actualizar ahora</button>
+</div>
+
+<!-- Banderín: lo que pasó mientras no mirabas (fase terminada en segundo plano) -->
+<div class="banderin" id="banderin" hidden role="status">
+  <p class="banderin-texto" id="banderinTexto"></p>
+  <div class="banderin-acciones" id="banderinAcciones"></div>
+</div>
+
+<!-- Región de anuncios para lector de pantalla. El número del reloj NO es una
+     región viva: anunciar cada segundo hace la app inusable con lector. Aquí
+     solo se anuncian los cambios de fase. -->
+<p class="solo-lectores" id="anuncio" aria-live="polite"></p>
+
+<main id="contenido" class="contenido" tabindex="-1"></main>
+
+<nav class="barra-inferior" aria-label="Secciones">
+  <a class="pestana" href="#/"         data-vista="temporizador"><span class="pestana-icono" aria-hidden="true">◷</span><span>Enfoque</span></a>
+  <a class="pestana" href="#/tareas"   data-vista="tareas"><span class="pestana-icono" aria-hidden="true">✓</span><span>Tareas</span></a>
+  <a class="pestana" href="#/registro" data-vista="registro"><span class="pestana-icono" aria-hidden="true">▤</span><span>Registro</span></a>
+  <a class="pestana" href="#/guia"     data-vista="guia"><span class="pestana-icono" aria-hidden="true">?</span><span>Guía</span></a>
+</nav>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/almacenamiento.js"></script>
+<script src="assets/js/avisos.js"></script>
+<script src="assets/js/motor.js"></script>
+<script src="assets/js/tareas.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

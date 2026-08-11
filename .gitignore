@@ -1,0 +1,5 @@
+node_modules/
+pruebas/capturas/
+*.log
+.DS_Store
+Thumbs.db

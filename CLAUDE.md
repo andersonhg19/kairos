@@ -1,0 +1,140 @@
+# Kairós — guía para trabajar en este proyecto
+
+PWA estática: un temporizador Pomodoro con tareas, interrupciones y registro.
+Hermana de «Mi Entreno» y con sus mismas reglas de casa.
+
+## Reglas que no se negocian
+
+1. **Sin build, sin framework, sin dependencias en ejecución.**
+   HTML, CSS y JS puro. `jsdom` y `playwright` solo existen para las pruebas.
+   La app tiene que abrirse dentro de tres años sin instalar nada.
+
+2. **Todo en español**: nombres de variables, funciones, comentarios y claves
+   de datos incluidos.
+
+3. **Ningún tamaño de texto en px.** Todo en `em` sobre `--base`, que es lo que
+   escala el control A− / A+. Los px del sistema son `--toque`, radios y
+   espaciados, que NO deben crecer con la letra.
+
+4. **Contraste AAA (7:1) en los tres temas.** `npm run pwa` lo mide de verdad,
+   elemento por elemento; no fiarse del ojo.
+
+5. **Nada por debajo de 44 px de alto** en lo que se toca (`--toque` = 48).
+   Se exime un control pequeño si su `<label>` envolvente ya llega.
+
+6. **Nada depende solo del color.** Un estado siempre lleva además texto.
+
+7. **Nunca poner `display` en una clase de un elemento que use `hidden`** sin la
+   regla global `[hidden] { display: none !important; }`. En el proyecto hermano
+   esto dejó un panel tapando la app entera, y jsdom no lo vio porque comprueba
+   la propiedad, no el estilo calculado.
+
+## Estructura
+
+```
+index.html · manifest.webmanifest · sw.js · servidor.js
+assets/css/estilos.css
+assets/js/  config.js  almacenamiento.js  avisos.js  motor.js  tareas.js  app.js
+assets/iconos/
+herramientas/  generar-iconos.js  generar-sw.js
+pruebas/  ayuda.js  validar-datos.js  prueba-motor.js  prueba-humo.js
+          prueba-visual.js  prueba-regresiones.js  prueba-pwa.js
+```
+
+El reparto es estricto y conviene mantenerlo:
+
+| Archivo | Qué sabe | Qué NO sabe |
+|---|---|---|
+| `config.js` | Duraciones, límites, preajustes, textos de la guía | Nada más: no tiene lógica |
+| `almacenamiento.js` | `localStorage` | Qué significan los datos |
+| `avisos.js` | Sonido, vibración, notificación, Wake Lock | Fases y tareas |
+| `motor.js` | La máquina de estados del temporizador | El DOM, el reloj, el almacén |
+| `tareas.js` | La lista y sus reglas | El DOM |
+| `app.js` | El DOM y las rutas | Cómo se mide el tiempo |
+
+**`app.js` es lo único que toca el DOM. `almacenamiento.js` es lo único que toca
+`localStorage`.** Si algún día hay backend, solo cambia ese archivo.
+
+## El motor: las tres decisiones que lo sostienen
+
+1. **El tiempo se mide con marcas de reloj (`finEn`), nunca sumando intervalos.**
+   `setInterval` siempre llega tarde, y el navegador lo limita a una vez por
+   segundo en pestañas de fondo. Restando dos marcas no hay error que acumular:
+   da igual si el tic llegó tarde o si el celular estuvo dormido media hora.
+
+2. **`tic(ahora)` recibe la hora y devuelve eventos.** No lee el reloj ni hace
+   efectos. Por eso `prueba-motor.js` puede probar 25 minutos —o un año— en un
+   microsegundo, y probar de verdad lo que a mano es casi imposible: la pestaña
+   congelada, el celular dormido, la app cerrada a mitad de pomodoro.
+
+3. **Encadenar solo si el atraso es pequeño.** Si entre dos tics pasaron 40
+   minutos, la página estuvo congelada; encadenar ahí inventaría descansos y
+   pomodoros que nadie hizo. Por encima de `TOLERANCIA_MS` (2 min) se queda en
+   espera y se avisa. Por encima de `CADUCIDAD_MS` (2 h) al restaurar, se
+   descarta sin contar nada.
+
+**Un pomodoro solo se cuenta cuando el motor emite `faseTerminada`**, y si eso
+ocurrió con la app de fondo se avisa y se ofrece «No contarlo». La app no inventa
+datos: es la única forma de que el registro sirva para algo.
+
+## Reglas del método que están en el código
+
+No son adornos; son la diferencia entre un cronómetro y el método:
+
+- **Anular** (no «saltar») un pomodoro: no cuenta y no rompe la serie anterior.
+- **Saltar** solo existe para descansos, y funciona tanto con el descanso
+  corriendo como esperando. Lo segundo importa: con el encadenado apagado el
+  descanso SIEMPRE está esperando, que es justo cuando alguien se lo salta.
+- **Las interrupciones se anotan sin salir del pomodoro**, separadas en internas
+  y externas, y van al registro del día y a la tarea.
+- **El descanso encadena solo; el pomodoro siguiente no.** El método considera el
+  descanso obligatorio y el arranque, una decisión consciente.
+- **Aviso si una tarea pasa de 5 pomodoros**: el método pide partirla.
+
+## Trampas conocidas
+
+1. `[hidden]` lo pisa cualquier `display` de clase → regla global con `!important`.
+2. `appearance: none` en todos los controles deja **las casillas invisibles**, sin
+   cuadro ni marca. El selector las excluye explícitamente y
+   `prueba-regresiones.js` lo comprueba.
+3. **Los `em` se multiplican.** `.cifra-unidad` con `.875em` dentro de una
+   `.cifra-grande` de `2.2em` salía casi tan grande como la cifra.
+4. **Nunca `disabled` en un botón**: al deshabilitarlo el navegador mueve el foco
+   y ese cambio cancela cualquier desplazamiento suave en curso. Se usa
+   `aria-disabled`.
+5. **El número del reloj no puede vivir en una región `aria-live`.** Cambia cada
+   segundo: un lector de pantalla lo leería sin parar. Los cambios de fase se
+   anuncian aparte, en `#anuncio`.
+6. **No recargar en el primer `controllerchange`.** El service worker reclama la
+   página en la primera visita; recargar ahí es un parpadeo gratuito y, a mitad de
+   pomodoro, un susto. Solo se recarga cuando un worker SUSTITUYE a otro.
+7. **Siete columnas no caben en 320 px con la letra al 180 %.** El gráfico del
+   registro se desplaza (`overflow-x`) y los días son de una letra, con la fecha
+   completa en el `aria-label`.
+8. **El sonido necesita un gesto previo.** El `AudioContext` se crea en el primer
+   toque (`Avisos.desbloquear`, que llama el botón «Empezar»). No se pelea con la
+   política del navegador: se trabaja con ella.
+9. **El permiso de notificaciones se pide desde un botón**, nunca al cargar.
+   Pedirlo de golpe al entrar es la forma más rápida de que te digan que no.
+
+## Al cambiar cualquier archivo
+
+1. Si añades o quitas archivos: `npm run sw`.
+2. Sube `VERSION` en `sw.js` **y** `VERSION_APP` en `assets/js/config.js`, con el
+   mismo número. Lo comprueban `validar-datos.js` y el workflow antes de publicar.
+3. `npm test` para lo rápido; **`npm run qa` siempre que toques CSS o
+   maquetación**: jsdom no calcula estilos y un fallo puramente visual pasa sus
+   pruebas sin despeinarse.
+
+## Cómo se prueba, y por qué así
+
+Dos ideas que valen más que la lista de casos:
+
+- **Que barra, no que liste.** Una prueba con veinte selectores elegidos a mano
+  solo comprueba lo que a alguien se le ocurrió listar. `prueba-pwa.js` mide
+  *todo* el texto de *todas* las pantallas en *los tres* temas: 630 pares de
+  color. `prueba-visual.js` recorre *todos* los botones preguntando quién está de
+  verdad en ese punto de la pantalla.
+- **Desplazar antes de mirar.** Preguntar con `elementFromPoint` por un punto que
+  está fuera de la ventana devuelve lo que haya en el borde —la barra de
+  pestañas— e inventa fallos. Hay que traer el elemento a la vista primero.

@@ -1,0 +1,57 @@
+# Publica Kairós en GitHub Pages.
+#
+# Se usa el mecanismo con workflow y no el constructor "legacy" de Pages
+# —el que se dispara solo al hacer push— porque aquel falla en silencio:
+# cuando no puede construir devuelve "Page build failed" y nada más, la web
+# sigue abriendo y sirviendo la versión anterior como si todo estuviera bien.
+# Así hay logs de verdad. Y aquí no hay nada que construir: es HTML, CSS y
+# JS puro, se publican los archivos tal cual.
+name: Publicar en GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:        # para poder relanzarlo a mano si hace falta
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Si llegan dos pushes seguidos, que gane el último y no se pisen.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # Sin navegador: las pruebas de Chromium tardan y necesitan descarga.
+      # Estas tres no necesitan nada instalado y cazan lo que rompería la
+      # publicación: sintaxis, archivos que faltan, la lista del service
+      # worker desincronizada y las versiones que no coinciden.
+      - name: Pruebas sin navegador
+        run: |
+          node pruebas/validar-datos.js
+          node pruebas/prueba-motor.js
+
+      - uses: actions/configure-pages@v5
+
+      - name: Empaquetar el sitio
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Publicar
+        id: despliegue
+        uses: actions/deploy-pages@v4
