@@ -9,7 +9,7 @@
    copia vieja. Lo comprueba `validar-datos.js` y el workflow.
    ============================================================ */
 
-window.VERSION_APP = "1";
+window.VERSION_APP = "2";
 
 window.APP = {
   nombre: "Kairós",
@@ -33,7 +33,18 @@ window.POR_DEFECTO = {
   autoDescanso: true,  /* el método considera el descanso obligatorio */
   autoEnfoque: false,  /* el pomodoro siguiente se decide a conciencia */
 
+  /* --- avisos ---
+     Un pitido de medio segundo no lo oye nadie que esté concentrado, que
+     es justamente el estado en el que la app te deja. Por eso el aviso se
+     REPITE y además habla: si te pierdes el sonido, la voz te dice qué
+     pasó. Tocar la pantalla lo calla. */
   sonido: true,
+  sonidoClave: "campana",
+  volumen: 70,         /* porcentaje */
+  repeticiones: 3,     /* veces que suena la alarma */
+  cuentaAtras: true,   /* tres avisos cortos antes de que termine la fase */
+  tictac: false,       /* tic-tac durante el enfoque (ver nota abajo) */
+  voz: true,
   vibrar: true,
   pantalla: false,     /* Wake Lock: útil en el celular, molesto en el PC */
 
@@ -42,11 +53,84 @@ window.POR_DEFECTO = {
 };
 
 window.LIMITES = {
-  enfoque:     { min: 5, max: 120, paso: 5, etiqueta: "Pomodoro",             unidad: " min" },
-  corto:       { min: 1, max: 30,  paso: 1, etiqueta: "Descanso corto",       unidad: " min" },
-  largo:       { min: 5, max: 60,  paso: 5, etiqueta: "Descanso largo",       unidad: " min" },
-  cadaCuantos: { min: 2, max: 8,   paso: 1, etiqueta: "Largo cada",           unidad: " pomodoros" },
-  metaDiaria:  { min: 1, max: 24,  paso: 1, etiqueta: "Meta del día",         unidad: " pomodoros" }
+  enfoque:      { min: 5, max: 120, paso: 5,  etiqueta: "Pomodoro",       unidad: " min" },
+  corto:        { min: 1, max: 30,  paso: 1,  etiqueta: "Descanso corto", unidad: " min" },
+  largo:        { min: 5, max: 60,  paso: 5,  etiqueta: "Descanso largo", unidad: " min" },
+  cadaCuantos:  { min: 2, max: 8,   paso: 1,  etiqueta: "Largo cada",     unidad: " pomodoros" },
+  metaDiaria:   { min: 1, max: 24,  paso: 1,  etiqueta: "Meta del día",   unidad: " pomodoros" },
+  volumen:      { min: 0, max: 100, paso: 10, etiqueta: "Volumen",        unidad: " %" },
+  repeticiones: { min: 1, max: 10,  paso: 1,  etiqueta: "Repetir el aviso", unidad: " veces" }
+};
+
+/* Los controles de duración que se pintan en Ajustes, en este orden.
+   `volumen` y `repeticiones` viven en el grupo de avisos, no aquí. */
+window.CONTROLES_TIEMPO = ["enfoque", "corto", "largo", "cadaCuantos", "metaDiaria"];
+
+/* ============================================================
+   SONIDOS
+
+   Sintetizados, sin archivos: un mp3 son 30 KB que hay que cachear,
+   servir y mantener; un oscilador son diez líneas y nunca falta.
+
+   Cada sonido es una lista de golpes:
+     f    frecuencia en Hz
+     t    cuándo empieza, en segundos desde el inicio del toque
+     d    cuánto dura
+     g    volumen relativo (1 = el del ajuste)
+     onda forma de onda
+   ============================================================ */
+window.SONIDOS = [
+  {
+    clave: "campana", nombre: "Campana", detalle: "Grave y con cola larga",
+    dur: 1.8,
+    golpes: [
+      { f: 880,  t: 0,   d: 1.6, g: 1,    onda: "sine" },
+      { f: 1760, t: 0,   d: 1.0, g: 0.34, onda: "sine" },
+      { f: 2376, t: 0,   d: 0.6, g: 0.16, onda: "sine" },
+      { f: 587,  t: 0.5, d: 1.2, g: 0.45, onda: "sine" }
+    ]
+  },
+  {
+    clave: "timbre", nombre: "Timbre", detalle: "Como un despertador",
+    dur: 1.5,
+    /* Alternancia rápida de dos tonos: es lo que hace que un despertador
+       suene a despertador y no a nota musical. */
+    golpes: (function () {
+      var g = [];
+      for (var i = 0; i < 14; i++) {
+        g.push({ f: i % 2 ? 1046 : 830, t: i * 0.085, d: 0.09, g: 0.9, onda: "triangle" });
+      }
+      return g;
+    })()
+  },
+  {
+    clave: "marimba", nombre: "Marimba", detalle: "Suave, tres notas",
+    dur: 1.3,
+    golpes: [
+      { f: 659,  t: 0,    d: 0.5, g: 1,   onda: "triangle" },
+      { f: 880,  t: 0.16, d: 0.5, g: 1,   onda: "triangle" },
+      { f: 1319, t: 0.32, d: 0.9, g: 0.9, onda: "triangle" }
+    ]
+  },
+  {
+    clave: "pitido", nombre: "Pitido", detalle: "Corto y seco",
+    dur: 0.9,
+    golpes: [
+      { f: 1000, t: 0,    d: 0.13, g: 1, onda: "square" },
+      { f: 1000, t: 0.22, d: 0.13, g: 1, onda: "square" },
+      { f: 1000, t: 0.44, d: 0.22, g: 1, onda: "square" }
+    ]
+  }
+];
+
+/* Avisos cortos que no elige nadie: son señales, no alarmas. */
+window.SENALES = {
+  arranque:    [{ f: 880,  t: 0, d: 0.18, g: 0.7, onda: "sine" }],
+  finDescanso: [{ f: 880,  t: 0, d: 0.22, g: 0.9, onda: "sine" },
+                { f: 587,  t: 0.2, d: 0.3, g: 0.9, onda: "sine" }],
+  cuentaAtras: [{ f: 1320, t: 0, d: 0.08, g: 0.55, onda: "sine" }],
+  tic:         [{ f: 1200, t: 0, d: 0.012, g: 0.10, onda: "square" }],
+  tac:         [{ f: 900,  t: 0, d: 0.012, g: 0.08, onda: "square" }]
 };
 
 /* El clásico es el de Cirillo. Los otros existen porque 25 minutos no le
@@ -121,6 +205,18 @@ window.GUIA = [
     parrafos: [
       "25 de trabajo + 5 de descanso = 30 minutos exactos. Ese es el ladrillo con el que se planifica: un día de trabajo real da entre 8 y 14 pomodoros, no 16.",
       "Calcula en pomodoros, no en horas. «Esto son 3 pomodoros» se comprueba al final del día; «esto son dos horitas» no se comprueba nunca."
+    ]
+  },
+  {
+    titulo: "El sonido no es un adorno",
+    parrafos: [
+      "El objetivo del método es que te olvides del reloj. Eso solo funciona si confías en que algo te va a avisar, así que el aviso tiene que oírse de verdad: en Kairós suena varias veces y además te lo dice por voz. Tocar la pantalla lo calla.",
+      "También puedes activar el TIC-TAC durante el pomodoro. Suena raro al principio, pero es parte del invento: el temporizador de cocina de Cirillo hacía tic-tac, y él mismo cuenta que «el tic-tac se vuelve un sonido tranquilizador: está sonando, estoy trabajando, y todo va bien». Al rato dejas de oírlo."
+    ],
+    lista: [
+      "Si trabajas con auriculares o con música, sube el volumen del aviso y las repeticiones en Ajustes.",
+      "Si trabajas en un sitio compartido, apaga el sonido y deja la vibración y las notificaciones.",
+      "Prueba el aviso desde Ajustes antes de fiarte de él. El navegador no deja sonar a una página con la que nadie ha interactuado todavía."
     ]
   },
   {

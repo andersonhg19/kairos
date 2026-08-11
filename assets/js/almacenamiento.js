@@ -195,6 +195,29 @@ window.Guardado = (function () {
       };
     },
 
+    /* Todos los días con algo registrado, del más antiguo al más
+       reciente. Para los totales y para el CSV. */
+    todosLosDias: function () {
+      var r = leerTodo().registro || {};
+      return Object.keys(r).sort().map(function (f) {
+        return Object.assign({ fecha: f }, diaVacio(), r[f]);
+      });
+    },
+
+    totales: function () {
+      var t = { pomodoros: 0, segundos: 0, internas: 0, externas: 0, dias: 0, mes: 0, segundosMes: 0 };
+      var mes = hoy().slice(0, 7);
+      this.todosLosDias().forEach(function (d) {
+        t.pomodoros += d.pomodoros;
+        t.segundos += d.segundos;
+        t.internas += d.internas;
+        t.externas += d.externas;
+        if (d.pomodoros > 0) t.dias++;
+        if (d.fecha.slice(0, 7) === mes) { t.mes += d.pomodoros; t.segundosMes += d.segundos; }
+      });
+      return t;
+    },
+
     exportar: function () {
       return JSON.stringify({
         app: "Kairós",
@@ -202,6 +225,59 @@ window.Guardado = (function () {
         exportado: new Date().toISOString(),
         datos: leerTodo()
       }, null, 2);
+    },
+
+    /* El registro en CSV, para abrirlo en una hoja de cálculo. El JSON
+       sirve para volver a cargarlo aquí; el CSV, para mirarlo fuera. */
+    exportarCsv: function () {
+      var lineas = ["fecha,pomodoros,minutos,interrupciones_propias,interrupciones_externas"];
+      this.todosLosDias().forEach(function (d) {
+        lineas.push([d.fecha, d.pomodoros, Math.round(d.segundos / 60),
+                     d.internas, d.externas].join(","));
+      });
+      return lineas.join("\r\n");
+    },
+
+    /* Cargar una copia descargada antes. Devuelve un texto explicando qué
+       pasó: importar es irreversible y hay que poder decirlo con
+       palabras, no con un booleano.
+
+       Se valida la FORMA, no solo que sea JSON: un archivo cualquiera
+       parsea bien y dejaría la app con basura dentro. */
+    importar: function (texto) {
+      var raiz;
+      try { raiz = JSON.parse(texto); }
+      catch (e) { return { ok: false, mensaje: "Ese archivo no es una copia de Kairós: no es JSON." }; }
+
+      var datos = (raiz && raiz.datos) ? raiz.datos : raiz;
+      if (!datos || typeof datos !== "object" || Array.isArray(datos)) {
+        return { ok: false, mensaje: "Ese archivo no tiene la forma de una copia de Kairós." };
+      }
+      var tieneAlgo = ["prefs", "tareas", "registro", "sesion"]
+        .some(function (k) { return datos[k] !== undefined; });
+      if (!tieneAlgo) {
+        return { ok: false, mensaje: "En ese archivo no hay ni tareas ni registro de Kairós." };
+      }
+      if (datos.tareas !== undefined && !Array.isArray(datos.tareas)) {
+        return { ok: false, mensaje: "La lista de tareas de esa copia está dañada." };
+      }
+      if (datos.registro !== undefined &&
+          (typeof datos.registro !== "object" || Array.isArray(datos.registro))) {
+        return { ok: false, mensaje: "El registro de esa copia está dañado." };
+      }
+
+      var limpio = {};
+      ["prefs", "tareas", "registro"].forEach(function (k) {
+        if (datos[k] !== undefined) limpio[k] = datos[k];
+      });
+      escribirTodo(limpio);
+
+      var dias = Object.keys(limpio.registro || {}).length;
+      var tareas = (limpio.tareas || []).length;
+      return {
+        ok: true,
+        mensaje: "Copia cargada: " + tareas + " tareas y " + dias + " días de registro."
+      };
     },
 
     borrarTodo: function () { try { localStorage.removeItem(CLAVE); } catch (e) {} }

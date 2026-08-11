@@ -1,32 +1,47 @@
 /* ============================================================
-   AVISOS — sonido, vibración, notificación y pantalla encendida
+   AVISOS — sonido, voz, vibración, notificación y pantalla
 
    El problema real: cuando suena el pomodoro casi nunca estás
-   mirando la pestaña. Por eso el aviso va por tres canales, y
-   ninguno se da por supuesto: si el navegador bloquea uno,
-   quedan los otros.
+   mirando la pestaña. Ese es el objetivo del método —olvidarte
+   del reloj— y por eso el aviso es lo más importante de la app.
 
-   Sonido
-   ------
-   Los navegadores no dejan sonar a una página con la que nadie
-   ha interactuado. No se pelea con esa regla: se crea el
-   AudioContext en el PRIMER toque del usuario (`desbloquear`),
-   que en la práctica es el botón «Empezar». A partir de ahí
-   suena aunque la pestaña esté de fondo.
+   La primera versión pitaba 0,62 segundos. Sonaba, pero nadie
+   concentrado se entera de 0,62 segundos. Ahora:
 
-   No hay archivos de sonido: el pitido se sintetiza. Un mp3 son
-   30 KB que hay que cachear, servir y mantener; un oscilador son
-   diez líneas y nunca falta.
+   · La alarma SE REPITE (1 a 10 veces, ajustable) con su volumen.
+   · Además HABLA. Si el sonido no llegó, la voz dice qué pasó.
+   · VIBRA, y NOTIFICA si estás en otra pestaña.
+   · Se calla sola al terminar, o en cuanto tocas la pantalla.
+
+   Sobre el permiso del navegador
+   ------------------------------
+   No se deja sonar a una página con la que nadie ha interactuado.
+   No se pelea con esa regla: el AudioContext se crea en el primer
+   toque (`desbloquear`, que llama el botón «Empezar»). A partir de
+   ahí suena aunque la pestaña esté de fondo.
+
+   Sobre el tic-tac
+   ----------------
+   Opcional y apagado de fábrica, pero es parte del invento: el
+   temporizador de cocina de Cirillo hacía tic-tac. Se programa
+   contra el RELOJ DEL AUDIO, no con setInterval: un setInterval
+   en una pestaña de fondo se ralentiza y el tic-tac cojearía.
    ============================================================ */
 
 window.Avisos = (function () {
   "use strict";
 
   var audio = null;
+  var sonando = [];        /* osciladores en marcha, para poder callarlos */
+  var relojTic = null;     /* intervalo del programador de tic-tac */
+  var proximoTic = 0;      /* momento del próximo tic, en tiempo de audio */
+  var cuentaTic = 0;
   var bloqueo = null;      /* Wake Lock */
   var quiereBloqueo = false;
 
-  /* ---------------- sonido ---------------- */
+  var ADELANTO = 0.5;      /* cuánto se programa por delante, en segundos */
+
+  /* ---------------- motor de sonido ---------------- */
 
   function desbloquear() {
     try {
@@ -38,49 +53,123 @@ window.Avisos = (function () {
     } catch (err) { return false; }
   }
 
-  function nota(frecuencia, retrasoS, duracionS, volumen) {
-    var o = audio.createOscillator();
-    var g = audio.createGain();
-    var t0 = audio.currentTime + retrasoS;
-    o.type = "sine";
-    o.frequency.value = frecuencia;
-    /* Rampas exponenciales y nunca un corte seco: un corte suena a
-       chasquido en los altavoces del celular. */
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(volumen, t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + duracionS);
-    o.connect(g); g.connect(audio.destination);
-    o.start(t0);
-    o.stop(t0 + duracionS + 0.02);
+  function volumen() {
+    var p = Guardado.prefs();
+    return p.sonido ? Math.max(0, Math.min(1, p.volumen / 100)) : 0;
   }
 
-  /* Cada fase suena distinto, y no solo «más agudo»: el final del
-     pomodoro son tres notas subiendo (algo se logró) y el final del
-     descanso dos bajando (se vuelve al trabajo). Se distinguen sin
-     mirar la pantalla, que es de lo que se trata. */
-  var TOQUES = {
-    finEnfoque:  [[660, 0], [880, 0.18], [1174, 0.36]],
-    finDescanso: [[880, 0], [587, 0.20]],
-    arranque:    [[880, 0]],
-    aviso:       [[440, 0]]
-  };
+  /* Programa un golpe. `cuando` va en el reloj del AudioContext. */
+  function golpe(g, cuando, escala) {
+    var pico = Math.max(0.0002, (g.g || 1) * escala * 0.5);
+    var o = audio.createOscillator();
+    var ganancia = audio.createGain();
+    var t0 = cuando + (g.t || 0);
+    o.type = g.onda || "sine";
+    o.frequency.value = g.f;
+    /* Rampas exponenciales y nunca un corte seco: un corte suena a
+       chasquido en los altavoces del celular. */
+    ganancia.gain.setValueAtTime(0.0001, t0);
+    ganancia.gain.exponentialRampToValueAtTime(pico, t0 + 0.008);
+    ganancia.gain.exponentialRampToValueAtTime(0.0001, t0 + g.d);
+    o.connect(ganancia); ganancia.connect(audio.destination);
+    o.start(t0);
+    o.stop(t0 + g.d + 0.02);
+    sonando.push(o);
+    o.onended = function () {
+      var i = sonando.indexOf(o);
+      if (i >= 0) sonando.splice(i, 1);
+    };
+  }
 
-  function sonar(cual) {
-    if (!Guardado.prefs().sonido) return;
+  function sonidoActual() {
+    var clave = Guardado.prefs().sonidoClave;
+    return window.SONIDOS.filter(function (s) { return s.clave === clave; })[0] ||
+           window.SONIDOS[0];
+  }
+
+  /* Una señal corta: arranque, cuenta atrás, tic. */
+  function senal(cual) {
+    var lista = window.SENALES[cual];
+    if (!lista) return;
+    var v = volumen();
+    if (!v) return;
     if (!audio && !desbloquear()) return;
     try {
       if (audio.state === "suspended") audio.resume();
-      (TOQUES[cual] || TOQUES.aviso).forEach(function (n) {
-        nota(n[0], n[1], 0.26, 0.25);
-      });
-    } catch (err) { /* sin audio: quedan la vibración y la notificación */ }
+      var ahora = audio.currentTime + 0.01;
+      lista.forEach(function (g) { golpe(g, ahora, v); });
+    } catch (err) { /* sin audio quedan la voz, la vibración y el aviso */ }
+  }
+
+  /* LA ALARMA: el sonido elegido, repetido las veces configuradas.
+     Se programa entero de una vez contra el reloj del audio, así que
+     ni la pestaña de fondo ni un navegador ocupado lo descuadran.
+     Devuelve cuántos segundos va a durar. */
+  function alarma(veces) {
+    var v = volumen();
+    if (!v) return 0;
+    if (!audio && !desbloquear()) return 0;
+    var s = sonidoActual();
+    var n = Math.max(1, Math.min(10, veces || Guardado.prefs().repeticiones));
+    try {
+      if (audio.state === "suspended") audio.resume();
+      var base = audio.currentTime + 0.02;
+      for (var i = 0; i < n; i++) {
+        var cuando = base + i * (s.dur + 0.25);
+        s.golpes.forEach(function (g) { golpe(g, cuando, v); });
+      }
+      return n * (s.dur + 0.25);
+    } catch (err) { return 0; }
+  }
+
+  /* Callar TODO lo que esté sonando. Es lo que hace tocar la pantalla. */
+  function silenciar() {
+    sonando.slice().forEach(function (o) {
+      try { o.stop(); } catch (err) {}
+    });
+    sonando.length = 0;
+    Voz.callar();
+  }
+
+  function haySonido() { return sonando.length > 0; }
+
+  /* ---------------- tic-tac ---------------- */
+
+  /* Programador con adelanto: cada 200 ms se miran los tics que caen en
+     el próximo medio segundo y se programan con hora exacta de audio.
+     Es la forma estándar de que un metrónomo web no cojee. */
+  function programarTics() {
+    if (!audio) return;
+    while (proximoTic < audio.currentTime + ADELANTO) {
+      var lista = window.SENALES[cuentaTic % 2 ? "tac" : "tic"];
+      var v = volumen();
+      if (v) lista.forEach(function (g) { golpe(g, proximoTic, v); });
+      proximoTic += 1;
+      cuentaTic++;
+    }
+  }
+
+  function arrancarTicTac() {
+    if (!Guardado.prefs().tictac) return;
+    if (relojTic) return;
+    if (!audio && !desbloquear()) return;
+    proximoTic = audio.currentTime + 0.2;
+    cuentaTic = 0;
+    programarTics();
+    relojTic = setInterval(programarTics, 200);
+  }
+
+  function pararTicTac() {
+    if (!relojTic) return;
+    clearInterval(relojTic);
+    relojTic = null;
   }
 
   /* ---------------- vibración ---------------- */
 
   var PATRONES = {
-    finEnfoque:  [220, 90, 220, 90, 220],
-    finDescanso: [400],
+    finEnfoque:  [220, 90, 220, 90, 220, 90, 400],
+    finDescanso: [400, 120, 400],
     arranque:    [90],
     aviso:       [120]
   };
@@ -159,17 +248,35 @@ window.Avisos = (function () {
 
   /* ---------------- fachada ---------------- */
 
-  /* Un solo punto de entrada para «avisa de esto»: así ninguna pantalla
-     tiene que acordarse de llamar a los tres canales por separado. */
-  function anunciar(cual, titulo, cuerpo) {
-    sonar(cual);
+  /* Un solo punto de entrada para «avisa de esto», por los cuatro
+     canales a la vez. Ninguna pantalla tiene que acordarse de llamarlos
+     por separado, y si el navegador bloquea uno quedan los otros. */
+  function anunciar(cual, titulo, cuerpo, frase) {
+    silenciar();
+    if (cual === "finEnfoque" || cual === "finDescanso") alarma();
+    else senal(cual);
     vibrar(cual);
+    if (frase) Voz.decir(frase);
     if (document.visibilityState !== "visible" && titulo) notificar(titulo, cuerpo);
   }
 
+  /* Escuchar en toda la página: cualquier toque calla la alarma. Se usa
+     `pointerdown` y `keydown` en captura para que también valga cuando
+     el toque cae sobre un botón. */
+  ["pointerdown", "keydown"].forEach(function (ev) {
+    document.addEventListener(ev, function () {
+      if (haySonido()) silenciar();
+    }, true);
+  });
+
   return {
     desbloquear: desbloquear,
-    sonar: sonar,
+    alarma: alarma,
+    senal: senal,
+    silenciar: silenciar,
+    haySonido: haySonido,
+    arrancarTicTac: arrancarTicTac,
+    pararTicTac: pararTicTac,
     vibrar: vibrar,
     anunciar: anunciar,
     notificar: notificar,

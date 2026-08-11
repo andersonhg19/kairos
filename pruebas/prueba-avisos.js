@@ -1,0 +1,360 @@
+/* ============================================================
+   PRUEBA DE AVISOS
+
+   Existe porque la primera versión «sonaba» —el código se
+   ejecutaba, el AudioContext estaba vivo— y aun así nadie se
+   enteraba: el aviso duraba 0,62 segundos. Comprobar que la
+   función se llama no sirve de nada. Hay que medir el sonido.
+
+   Se espía el Web Audio de verdad: cada oscilador que se crea
+   queda anotado con su frecuencia y con cuándo empieza y cuándo
+   acaba. Con eso se puede afirmar cuánto DURA la alarma, cuántas
+   veces suena, si el volumen la apaga y si tocar la pantalla la
+   calla.
+
+   Uso:  node pruebas/prueba-avisos.js
+   ============================================================ */
+
+const { chromium } = require("playwright");
+const { servir, marcador } = require("./ayuda");
+
+const M = marcador("prueba de avisos");
+
+/* Espía del Web Audio. Anota toda nota programada. */
+const ESPIA = () => {
+  window.__audio = { notas: [], cortes: 0 };
+  const AC = window.AudioContext || window.webkitAudioContext;
+  window.AudioContext = function () {
+    const ctx = new AC();
+    const crear = ctx.createOscillator.bind(ctx);
+    ctx.createOscillator = function () {
+      const o = crear();
+      const start = o.start.bind(o);
+      const stop = o.stop.bind(o);
+      const nota = { f: 0, onda: "", inicio: 0, fin: 0, cortada: false };
+      o.start = function (t) {
+        nota.f = Math.round(o.frequency.value);
+        nota.onda = o.type;
+        nota.inicio = (t === undefined ? ctx.currentTime : t);
+        window.__audio.notas.push(nota);
+        return start(t);
+      };
+      o.stop = function (t) {
+        if (t === undefined) { nota.cortada = true; window.__audio.cortes++; }
+        else nota.fin = t;
+        return stop(t);
+      };
+      return o;
+    };
+    window.__ctx = ctx;
+    return ctx;
+  };
+  window.__reiniciarAudio = () => { window.__audio = { notas: [], cortes: 0 }; };
+  window.__resumen = () => {
+    const n = window.__audio.notas;
+    if (!n.length) return { total: 0, duracion: 0, cortes: window.__audio.cortes };
+    return {
+      total: n.length,
+      duracion: Math.max.apply(null, n.map(x => x.fin || x.inicio)) -
+                Math.min.apply(null, n.map(x => x.inicio)),
+      frecuencias: n.map(x => x.f),
+      ondas: [...new Set(n.map(x => x.onda))],
+      cortes: window.__audio.cortes
+    };
+  };
+};
+
+/* Espía de la voz.
+
+   OJO: `window.speechSynthesis` es una propiedad de solo lectura del
+   navegador. Asignarle encima no falla, simplemente NO hace nada, y la
+   prueba se queda mirando un espía que nunca se llena mientras habla el
+   sintetizador de verdad. Hay que reemplazarla con defineProperty. */
+const ESPIA_VOZ = () => {
+  window.__dicho = [];
+  Object.defineProperty(window, "speechSynthesis", {
+    configurable: true,
+    value: {
+      getVoices: () => [{ lang: "es-CO", name: "prueba" }],
+      speak: f => window.__dicho.push(f.text),
+      cancel: () => {},
+      addEventListener: () => {}
+    }
+  });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", {
+    configurable: true,
+    value: function (t) { this.text = t; }
+  });
+};
+
+const RELOJ = () => {
+  const real = Date.now;
+  const leer = () => { try { return Number(sessionStorage.getItem("__salto") || 0); } catch (e) { return 0; } };
+  Object.defineProperty(window, "__salto", {
+    get: leer,
+    set: v => { try { sessionStorage.setItem("__salto", String(v)); } catch (e) {} }
+  });
+  Date.now = () => real() + leer();
+};
+
+(async () => {
+  const sitio = await servir();
+  const navegador = await chromium.launch();
+
+  async function abrir(prefs) {
+    const contexto = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+    const pagina = await contexto.newPage();
+    const errores = [];
+    pagina.on("pageerror", e => errores.push(e.message));
+    await pagina.addInitScript(ESPIA);
+    await pagina.addInitScript(ESPIA_VOZ);
+    await pagina.addInitScript(RELOJ);
+    if (prefs) {
+      await pagina.addInitScript(([k, v]) => localStorage.setItem(k, v),
+        ["kairos-v1", JSON.stringify({ prefs: prefs })]);
+    }
+    await pagina.goto(sitio.url, { waitUntil: "domcontentloaded" });
+    await pagina.waitForSelector("#contenido section");
+    return { contexto, pagina, errores };
+  }
+
+  const avanzar = (pagina, minutos) =>
+    pagina.evaluate(m => { window.__salto += m * 60000; window.App.latir(); }, minutos);
+  const limpiar = pagina => pagina.evaluate(() => window.__reiniciarAudio());
+  const resumen = pagina => pagina.evaluate(() => window.__resumen());
+
+  /* ============================================================
+     1. La alarma se OYE: dura varios segundos, no medio
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir();
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(200);
+
+    const r = await resumen(pagina);
+    M.comprobar(r.total > 0, "al terminar el pomodoro no sonó absolutamente nada");
+    M.comprobar(r.duracion >= 4,
+      "la alarma dura " + r.duracion.toFixed(2) + " s: con menos de 4 no se entera nadie " +
+      "que esté concentrado (es el error que tenía la primera versión)");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     2. Suena las veces configuradas, ni una más ni una menos
+     ============================================================ */
+  {
+    for (const veces of [1, 5]) {
+      const { contexto, pagina } = await abrir({ repeticiones: veces, sonidoClave: "marimba" });
+      await pagina.click('[data-accion="empezar"]');
+      await limpiar(pagina);
+      await avanzar(pagina, 26);
+      await pagina.waitForTimeout(200);
+      const r = await resumen(pagina);
+      /* La marimba son 3 notas por toque; se le suman las de la cuenta atrás
+         que hayan podido colarse, así que se comprueba el múltiplo exacto. */
+      M.igual(r.frecuencias.filter(f => f === 659).length, veces,
+        "con repeticiones=" + veces + " la primera nota debería sonar " + veces + " veces");
+      await contexto.close();
+    }
+  }
+
+  /* ============================================================
+     3. Cada sonido suena distinto de verdad
+     ============================================================ */
+  {
+    const firmas = {};
+    for (const s of ["campana", "timbre", "marimba", "pitido"]) {
+      const { contexto, pagina } = await abrir({ sonidoClave: s, repeticiones: 1 });
+      await pagina.click('[data-accion="empezar"]');
+      await limpiar(pagina);
+      await avanzar(pagina, 26);
+      await pagina.waitForTimeout(200);
+      const r = await resumen(pagina);
+      M.comprobar(r.total > 0, "el sonido «" + s + "» no suena");
+      firmas[s] = r.frecuencias.slice().sort().join(",") + "|" + r.ondas.sort().join(",");
+      await contexto.close();
+    }
+    const distintas = new Set(Object.values(firmas));
+    M.igual(distintas.size, 4, "hay sonidos que en realidad suenan igual");
+  }
+
+  /* ============================================================
+     4. El volumen a cero calla de verdad; el interruptor también
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ volumen: 0 });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(200);
+    M.igual((await resumen(pagina)).total, 0, "con el volumen a 0 no debería programarse ni una nota");
+    await contexto.close();
+  }
+  {
+    const { contexto, pagina } = await abrir({ sonido: false });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(200);
+    M.igual((await resumen(pagina)).total, 0, "con el sonido apagado no debería sonar nada");
+    /* ...pero la voz y la vibración siguen: son canales distintos */
+    M.comprobar((await pagina.evaluate(() => window.__dicho.length)) > 0,
+      "apagar el sonido no debería apagar también la voz");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     5. Tocar la pantalla calla la alarma
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ repeticiones: 8 });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(150);
+    M.comprobar((await resumen(pagina)).total > 0, "debería estar sonando la alarma");
+
+    await pagina.mouse.click(195, 300);
+    await pagina.waitForTimeout(100);
+    const r = await resumen(pagina);
+    M.comprobar(r.cortes > 0, "tocar la pantalla no calló la alarma");
+    M.comprobar(!(await pagina.evaluate(() => window.Avisos.haySonido())),
+      "después de tocar no debería quedar nada sonando");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     6. La voz dice qué pasó y qué toca
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir();
+    await pagina.click('[data-accion="empezar"]');
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(150);
+    const dicho = await pagina.evaluate(() => window.__dicho.join(" | "));
+    M.comprobar(/pomodoro terminado/i.test(dicho), "la voz no anuncia el fin del pomodoro: " + dicho);
+    M.comprobar(/descanso/i.test(dicho), "la voz no dice qué toca ahora: " + dicho);
+    M.comprobar(/\d+\s*minutos/i.test(dicho), "la voz no dice cuánto dura el descanso: " + dicho);
+
+    await avanzar(pagina, 6);
+    await pagina.waitForTimeout(150);
+    const dicho2 = await pagina.evaluate(() => window.__dicho.join(" | "));
+    M.comprobar(/acab|siguiente/i.test(dicho2), "la voz no anuncia el fin del descanso");
+    await contexto.close();
+  }
+  {
+    const { contexto, pagina } = await abrir({ voz: false });
+    await pagina.click('[data-accion="empezar"]');
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(150);
+    M.igual(await pagina.evaluate(() => window.__dicho.length), 0,
+      "con la voz apagada no debería hablar");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     7. Cuenta atrás en los últimos segundos
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtras: true });
+    await pagina.click('[data-accion="empezar"]');
+    /* Se coloca el reloj a 3,5 s del final y se deja correr de verdad */
+    await pagina.evaluate(() => { window.__salto += 5 * 60000 - 3500; });
+    await limpiar(pagina);
+    await pagina.waitForTimeout(3300);
+    const antes = await resumen(pagina);
+    M.comprobar(antes.total >= 2,
+      "deberían sonar los últimos segundos, sonaron " + antes.total + " avisos");
+    M.comprobar(antes.frecuencias.every(f => f === 1320),
+      "la cuenta atrás debería usar su propia señal, no la alarma");
+    await contexto.close();
+  }
+  {
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtras: false });
+    await pagina.click('[data-accion="empezar"]');
+    await pagina.evaluate(() => { window.__salto += 5 * 60000 - 3500; });
+    await limpiar(pagina);
+    await pagina.waitForTimeout(3000);
+    M.igual((await resumen(pagina)).total, 0, "con la cuenta atrás apagada no debería sonar nada");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     8. El tic-tac: solo dentro del pomodoro, y a un tic por segundo
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ tictac: true });
+    await limpiar(pagina);
+    await pagina.waitForTimeout(1200);
+    M.igual((await resumen(pagina)).total, 0, "en reposo no debe haber tic-tac");
+
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await pagina.waitForTimeout(2600);
+    const r = await resumen(pagina);
+    M.comprobar(r.total >= 2 && r.total <= 5,
+      "el tic-tac debería dar ~1 tic por segundo, dio " + r.total + " en 2,6 s");
+    M.comprobar(new Set(r.frecuencias).size === 2,
+      "el tic y el tac tienen que sonar distinto, o no es un tic-tac");
+
+    /* En el descanso se calla */
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(300);
+    await limpiar(pagina);
+    await pagina.waitForTimeout(2200);
+    const enDescanso = await resumen(pagina);
+    M.igual(enDescanso.total, 0, "el tic-tac no debe seguir durante el descanso");
+    await contexto.close();
+  }
+  {
+    const { contexto, pagina } = await abrir({ tictac: false });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await pagina.waitForTimeout(2200);
+    M.igual((await resumen(pagina)).total, 0, "con el tic-tac apagado no debe sonar");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     9. El botón «Probar» suena igual que el aviso de verdad
+        Es la única forma de que alguien sepa, ANTES de perder un
+        pomodoro, si el sonido le funciona.
+     ============================================================ */
+  {
+    const { contexto, pagina, errores } = await abrir();
+    await pagina.click("#btnAjustes");
+    await limpiar(pagina);
+    await pagina.click("#btnProbar");
+    await pagina.waitForTimeout(200);
+    const prueba = await resumen(pagina);
+    M.comprobar(prueba.total > 0, "el botón Probar no suena");
+    M.comprobar(prueba.duracion >= 4,
+      "lo que suena al probar (" + prueba.duracion.toFixed(2) + " s) tiene que durar " +
+      "lo mismo que el aviso real, o la prueba engaña");
+    M.comprobar((await pagina.evaluate(() => window.__dicho.length)) > 0,
+      "probar debería enseñar también cómo suena la voz");
+    M.igual(errores.length, 0, "errores en consola: " + errores.join(" | "));
+    await contexto.close();
+  }
+
+  /* ============================================================
+     10. Elegir un sonido lo hace sonar en el momento
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir();
+    await pagina.click("#btnAjustes");
+    await limpiar(pagina);
+    await pagina.click('[data-sonido="pitido"]');
+    await pagina.waitForTimeout(150);
+    const r = await resumen(pagina);
+    M.comprobar(r.total > 0, "elegir un sonido debería dejarte oírlo");
+    M.comprobar(r.frecuencias.every(f => f === 1000), "y debería sonar el que elegiste");
+    await contexto.close();
+  }
+
+  await navegador.close();
+  await sitio.cerrar();
+  M.informar("sonido medido con el reloj del audio");
+})();

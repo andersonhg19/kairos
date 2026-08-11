@@ -121,6 +121,11 @@ const AUDITORIA = () => {
     const r = el.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) return;
     if (el.closest("[hidden]")) return;
+    /* El input de archivo vive recortado a propósito: al usuario le
+       responde el botón «Cargar una copia», que sí mide lo que debe.
+       Se deja en el árbol —y no con `display:none`— porque hay
+       navegadores que no abren el explorador desde un input oculto. */
+    if (el.classList.contains("solo-lectores")) return;
     if (r.height >= 44) return;
     const etiqueta = el.closest("label");
     if (etiqueta && etiqueta.getBoundingClientRect().height >= 44) return;

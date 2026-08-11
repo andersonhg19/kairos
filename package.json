@@ -10,11 +10,12 @@
     "validar": "node pruebas/validar-datos.js",
     "motor": "node pruebas/prueba-motor.js",
     "humo": "node pruebas/prueba-humo.js",
+    "avisos": "node pruebas/prueba-avisos.js",
     "visual": "node pruebas/prueba-visual.js",
     "regresiones": "node pruebas/prueba-regresiones.js",
     "pwa": "node pruebas/prueba-pwa.js",
     "test": "node pruebas/validar-datos.js && node pruebas/prueba-motor.js && node pruebas/prueba-humo.js",
-    "qa": "node pruebas/validar-datos.js && node pruebas/prueba-motor.js && node pruebas/prueba-humo.js && node pruebas/prueba-visual.js && node pruebas/prueba-regresiones.js && node pruebas/prueba-pwa.js"
+    "qa": "node pruebas/validar-datos.js && node pruebas/prueba-motor.js && node pruebas/prueba-humo.js && node pruebas/prueba-avisos.js && node pruebas/prueba-visual.js && node pruebas/prueba-regresiones.js && node pruebas/prueba-pwa.js"
   },
   "devDependencies": {
     "jsdom": "^26.0.0",

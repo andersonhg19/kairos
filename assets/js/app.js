@@ -27,6 +27,8 @@
   var vista = "temporizador";
   var pendiente = null;               /* pomodoro contado que aún se puede deshacer */
   var latido = null;
+  var ultimoSegundo = -1;             /* para no repetir el aviso de cuenta atrás */
+  var diasRegistro = 7;               /* cuántos días muestra el gráfico */
 
   /* ============================================================
      UTILIDADES
@@ -55,6 +57,44 @@
     var m = Math.round(segundos / 60);
     if (m < 60) return m + " min";
     return Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " min";
+  }
+
+  /* A qué hora terminarías si hicieras `n` pomodoros más, contando los
+     descansos que van en medio —incluido el largo cuando toque— y lo que
+     le quede a la fase de ahora.
+
+     Es el dato que convierte «me faltan 6 pomodoros» en una decisión:
+     seis pomodoros son tres horas y media, no «un rato». */
+  function horaFinDe(n) {
+    if (!n || n <= 0) return null;
+    var est = Motor.estado(Date.now());
+    var ms = 0;
+    var serie = est.completados;
+    var faltan = n;
+
+    function descanso() {
+      if (serie >= prefs.cadaCuantos) { serie = 0; return prefs.largo * 60000; }
+      return prefs.corto * 60000;
+    }
+
+    if (est.fase === "enfoque") {
+      ms += est.restanteMs;
+      faltan--; serie++;
+      if (faltan > 0) ms += descanso();
+    } else if (est.fase === "corto" || est.fase === "largo") {
+      ms += est.restanteMs;
+      if (est.fase === "largo") serie = 0;
+    } else if (est.fase === "espera" && est.proxima !== "enfoque") {
+      ms += (est.proxima === "largo" ? prefs.largo : prefs.corto) * 60000;
+      if (est.proxima === "largo") serie = 0;
+    }
+
+    while (faltan > 0) {
+      ms += prefs.enfoque * 60000;
+      faltan--; serie++;
+      if (faltan > 0) ms += descanso();
+    }
+    return Date.now() + ms;
   }
 
   /* Puntos de progreso. Nunca solo puntos: siempre van con su cifra al
@@ -103,7 +143,7 @@
     eventos.forEach(function (ev) {
       if (ev.tipo === "faseTerminada") alTerminarFase(ev);
       else if (ev.tipo === "faseIniciada" && ev.automatica) {
-        Avisos.sonar("arranque");
+        Avisos.senal("arranque");
         decir("Empieza " + nombreFase(ev.fase).toLowerCase());
       } else if (ev.tipo === "caducado") {
         mostrarBanderin(
@@ -115,6 +155,7 @@
 
     var est = Motor.estado(ahora);
     if (est.enMarcha) Avisos.pedirBloqueo(); else Avisos.soltarBloqueo();
+    ajustarTicTac();
     Guardado.guardarSesion(Motor.serializar());
 
     /* Al cambiar de fase la pantalla cambia entera. Si te habías
@@ -134,11 +175,20 @@
       Guardado.anotarInterrupciones(ev.internas, ev.externas, ev.en);
       Tareas.apuntarPomodoro(ev.tareaId, ev.internas, ev.externas);
       pendiente = { segundos: segundos, en: ev.en, tareaId: ev.tareaId };
-      Avisos.anunciar("finEnfoque", "Pomodoro terminado",
-        "Tómate el " + nombreFase(ev.proxima).toLowerCase() + ".");
+      var hechos = Guardado.dia().pomodoros;
+      Avisos.anunciar("finEnfoque",
+        "Pomodoro terminado",
+        "Tómate el " + nombreFase(ev.proxima).toLowerCase() + ".",
+        /* La frase dice el número: enterarte de que van cinco es parte
+           del método, y así el aviso sirve aunque no mires la pantalla. */
+        "Pomodoro terminado. " + (hechos === 1 ? "Va uno hoy." : "Van " + hechos + " hoy.") +
+        " " + nombreFase(ev.proxima) + " de " +
+        (ev.proxima === "largo" ? prefs.largo : prefs.corto) + " minutos.");
       decir("Pomodoro terminado. " + nombreFase(ev.proxima) + ".");
     } else {
-      Avisos.anunciar("finDescanso", "Descanso terminado", "A por el siguiente pomodoro.");
+      Avisos.anunciar("finDescanso",
+        "Descanso terminado", "A por el siguiente pomodoro.",
+        "Se acabó el descanso. A por el siguiente pomodoro.");
       decir("Descanso terminado.");
     }
 
@@ -178,8 +228,21 @@
       pintar();
       return;
     }
+    cuentaAtras(ahora);
     if (vista === "temporizador") refrescarReloj(ahora);
     refrescarTitulo(ahora);
+  }
+
+  /* Aviso corto en los últimos segundos de la fase. Sirve para dos cosas:
+     te deja cerrar la frase que estabas escribiendo, y —lo importante—
+     te confirma que el sonido funciona sin esperar a que termine. */
+  function cuentaAtras(ahora) {
+    var est = Motor.estado(ahora);
+    if (!est.enMarcha) { ultimoSegundo = -1; return; }
+    var quedan = Math.ceil(est.restanteMs / 1000);
+    if (quedan === ultimoSegundo) return;
+    ultimoSegundo = quedan;
+    if (prefs.cuentaAtras && quedan >= 1 && quedan <= 3) Avisos.senal("cuentaAtras");
   }
 
   function refrescarTitulo(ahora) {
@@ -293,16 +356,36 @@
                '<button class="btn-ajuste" data-accion="interna">✋ Yo mismo · ' + est.internas + "</button>" +
                '<button class="btn-ajuste" data-accion="externa">☎ Alguien · ' + est.externas + "</button>" +
              "</div>" +
-             '<p class="nota-ajuste">Anotar no rompe el pomodoro. Salir de él, sí.</p>' +
+             /* El paso que le falta a casi todas las apps: lo que se te
+                cruzó por la cabeza se APUNTA como tarea para luego. Es
+                literalmente el protocolo de Cirillo, y es lo que permite
+                soltarlo sin volver a pensarlo. */
+             '<form class="apunte" id="apunte">' +
+               '<label class="campo">' +
+                 '<span class="solo-lectores">Apuntar lo que se te cruzó</span>' +
+                 '<input type="text" id="apunteTexto" maxlength="' + Tareas.MAX_TEXTO + '"' +
+                 ' placeholder="¿Qué se te cruzó? Apúntalo para luego" autocomplete="off">' +
+               "</label>" +
+               '<button class="btn-ajuste" type="submit">Apuntar</button>' +
+             "</form>" +
+             '<p class="nota-ajuste">Anotar no rompe el pomodoro. Salir de él, sí. ' +
+             "Lo que apuntes se guarda como tarea nueva.</p>" +
            "</div>";
     }
 
-    /* Meta del día */
+    /* Meta del día, con la hora a la que la alcanzarías */
+    var faltanMeta = Math.max(0, prefs.metaDiaria - hoy.pomodoros);
+    var finMeta = horaFinDe(faltanMeta);
     h += '<div class="tarjeta meta-dia">' +
            '<p class="etiqueta">Hoy</p>' +
            '<p class="meta-cuenta">' + puntos(hoy.pomodoros, prefs.metaDiaria) +
            '<span class="serie-texto">' + hoy.pomodoros + " de " + prefs.metaDiaria +
            " pomodoros · " + enPalabras(hoy.segundos) + "</span></p>" +
+           (finMeta
+             ? '<p class="nota-ajuste">Te faltan ' + faltanMeta +
+               ": si sigues sin parar, llegas a la meta a las <strong>" +
+               hhmm(finMeta) + "</strong>.</p>"
+             : '<p class="nota-ajuste">Meta del día cumplida.</p>') +
          "</div>";
 
     h += "</section>";
@@ -362,9 +445,11 @@
       "</form>";
 
     if (pendientes.length) {
-      h += '<p class="resumen-lista">' + r.pendientes + " pendientes · " +
-           r.estimados + " pomodoros estimados ≈ " +
-           enPalabras(r.estimados * (prefs.enfoque + prefs.corto) * 60) + " con descansos</p>";
+      var fin = horaFinDe(r.restantes);
+      h += '<p class="resumen-lista">' + r.pendientes + " pendientes · faltan " +
+           r.restantes + " pomodoros" +
+           (fin ? ". Si los haces seguidos, terminas a las <strong>" +
+                  hhmm(fin) + "</strong>" : "") + "</p>";
     }
 
     h += '<ul class="lista-tareas">';
@@ -405,7 +490,17 @@
       '<p class="tarea-cuenta">' + puntos(t.hechos, t.estimados) +
         '<span class="serie-texto">' + t.hechos + " de " + t.estimados + " pomodoros" +
         (t.internas + t.externas ? " · " + (t.internas + t.externas) + " interrupciones" : "") +
-      "</span></p>" +
+      "</span>" +
+      /* La estimación se corrige aquí mismo: el método vive de ajustarla
+         cuando ves que te quedaste corto, no de borrar y volver a crear. */
+      (t.hecha ? "" :
+        '<span class="estimar">' +
+          '<button class="btn-icono" data-accion="menosEst"' +
+            ' aria-label="Estimar un pomodoro menos para «' + esc(t.texto) + '»">−</button>' +
+          '<button class="btn-icono" data-accion="masEst"' +
+            ' aria-label="Estimar un pomodoro más para «' + esc(t.texto) + '»">+</button>' +
+        "</span>") +
+      "</p>" +
       aviso +
       (t.hecha ? "" :
         '<div class="tarea-acciones">' +
@@ -424,8 +519,9 @@
 
   function pintarRegistro() {
     var hoy = Guardado.dia();
-    var dias = Guardado.ultimosDias(7);
+    var dias = Guardado.ultimosDias(diasRegistro);
     var racha = Guardado.racha();
+    var total = Guardado.totales();
     var tope = Math.max(prefs.metaDiaria, 1);
     dias.forEach(function (d) { if (d.pomodoros > tope) tope = d.pomodoros; });
 
@@ -447,16 +543,27 @@
       "</div>" +
 
       '<div class="tarjeta">' +
-        '<p class="etiqueta">Últimos 7 días</p>' +
+        '<div class="cabecera-tarjeta">' +
+          '<p class="etiqueta">Últimos ' + diasRegistro + " días</p>" +
+          '<div class="fila-botones fila-rango">' +
+            '<button class="btn-ajuste" data-accion="dias7" aria-pressed="' +
+              (diasRegistro === 7 ? "true" : "false") + '">7</button>' +
+            '<button class="btn-ajuste" data-accion="dias30" aria-pressed="' +
+              (diasRegistro === 30 ? "true" : "false") + '">30</button>' +
+          "</div>" +
+        "</div>" +
         '<div class="barras">';
 
     dias.forEach(function (d) {
       var alto = Math.round((d.pomodoros / tope) * 100);
       /* Una letra: siete etiquetas de tres letras no caben en 320 px con
-         la letra al 180 %. La fecha completa va en el aria-label. */
-      var nombre = ["D", "L", "M", "X", "J", "V", "S"][diaSemana(d.fecha)];
+         la letra al 180 %. La fecha completa va en el aria-label.
+         Con 30 días se rotula solo el día del mes cada cinco, o no se lee. */
+      var nombre = diasRegistro <= 7
+        ? ["D", "L", "M", "X", "J", "V", "S"][diaSemana(d.fecha)]
+        : (Number(d.fecha.slice(8)) % 5 === 0 ? d.fecha.slice(8) : "");
       h += '<div class="barra-col">' +
-             '<span class="barra-cifra">' + d.pomodoros + "</span>" +
+             '<span class="barra-cifra">' + (diasRegistro <= 7 ? d.pomodoros : "") + "</span>" +
              '<div class="barra" style="--alto:' + alto + '%" ' +
                   'role="img" aria-label="' + d.fecha + ": " + d.pomodoros + ' pomodoros"></div>' +
              '<span class="barra-dia">' + nombre + "</span>" +
@@ -464,7 +571,7 @@
     });
 
     h += "</div>" +
-        '<p class="dato">' + semana + " pomodoros esta semana · " +
+        '<p class="dato">' + semana + " pomodoros en estos " + diasRegistro + " días · " +
           enPalabras(segSemana) + " enfocados</p>" +
       "</div>" +
 
@@ -475,8 +582,23 @@
         "todavía no rompe la racha; el día no ha terminado.</p>" +
       "</div>" +
 
+      '<div class="tarjeta">' +
+        '<p class="etiqueta">Desde el principio</p>' +
+        '<p class="dato">Este mes: <strong>' + total.mes + "</strong> pomodoros · " +
+          enPalabras(total.segundosMes) + "</p>" +
+        '<p class="dato">En total: <strong>' + total.pomodoros + "</strong> pomodoros en " +
+          total.dias + " días · " + enPalabras(total.segundos) + " enfocados</p>" +
+        '<p class="dato">Interrupciones: <strong>' + total.internas + "</strong> tuyas · " +
+          "<strong>" + total.externas + "</strong> de fuera" +
+          (total.internas + total.externas > 0
+            ? " (" + Math.round(total.internas * 100 / (total.internas + total.externas)) +
+              " % te las haces tú)"
+            : "") + "</p>" +
+      "</div>" +
+
       '<p class="nota-ajuste">Todo esto vive solo en este dispositivo. ' +
-      "Puedes descargar una copia desde Ajustes.</p>" +
+      "Desde Ajustes puedes descargar una copia, cargarla en otro y sacar el " +
+      "registro en CSV para abrirlo en una hoja de cálculo.</p>" +
     "</section>";
     return h;
   }
@@ -568,7 +690,7 @@
     if (accion === "empezar") {
       ocultarBanderin();
       eventos = Motor.arrancarSiguiente(ahora, tarea ? tarea.id : null);
-      Avisos.sonar("arranque");
+      Avisos.senal("arranque");
     } else if (accion === "pausa") {
       eventos = Motor.alternarPausa(ahora);
     } else if (accion === "mas") {
@@ -580,6 +702,7 @@
       eventos = Motor.saltar(ahora);
     } else if (accion === "interna" || accion === "externa") {
       eventos = Motor.anotar(accion);
+      Avisos.senal("arranque");   /* confirmación de que quedó anotado */
     }
 
     if (!eventos.length) return;
@@ -594,6 +717,8 @@
     else if (accion === "activar") Tareas.activar(id);
     else if (accion === "subir") Tareas.mover(id, -1);
     else if (accion === "bajar") Tareas.mover(id, 1);
+    else if (accion === "masEst") Tareas.cambiarEstimacion(id, 1);
+    else if (accion === "menosEst") Tareas.cambiarEstimacion(id, -1);
     else return;
     /* Si el pomodoro en curso se quedó sin tarea (la borraron o la
        cerraron), se le engancha la que esté activa ahora. */
@@ -614,6 +739,11 @@
       var li = boton.closest(".tarea");
       if (li) { accionTarea(li, accion, boton); return; }
       if (accion === "limpiar") { Tareas.limpiarHechas(); pintar(); return; }
+      if (accion === "dias7" || accion === "dias30") {
+        diasRegistro = accion === "dias7" ? 7 : 30;
+        pintar();
+        return;
+      }
       accionTemporizador(accion);
     });
 
@@ -624,6 +754,24 @@
       if (!caja) return;
       var li = caja.closest(".tarea");
       if (li) accionTarea(li, "hecha", caja);
+    });
+
+    /* Apuntar lo que se te cruzó: crea la tarea Y cuenta la interrupción
+       interna, porque acordarte de algo a mitad del pomodoro ES una
+       interrupción interna. Contarla aparte sería contarla dos veces. */
+    contenido.addEventListener("submit", function (ev) {
+      if (ev.target.id !== "apunte") return;
+      ev.preventDefault();
+      var campo = document.getElementById("apunteTexto");
+      var texto = campo.value.trim();
+      if (!texto) return;
+      Tareas.crear(texto, 1);
+      var eventos = Motor.anotar("interna");
+      if (eventos.length) procesar(eventos, Date.now());
+      decir("Apuntado para luego.");
+      pintar();
+      var nuevo = document.getElementById("apunteTexto");
+      if (nuevo) nuevo.focus();
     });
 
     contenido.addEventListener("submit", function (ev) {
@@ -647,12 +795,9 @@
      AJUSTES
      ============================================================ */
 
-  function pintarAjustes() {
-    var caja = document.getElementById("ajustesDuraciones");
-    var h = "";
-    ["enfoque", "corto", "largo", "cadaCuantos", "metaDiaria"].forEach(function (k) {
-      var L = window.LIMITES[k];
-      h += '<div class="fila-ajuste">' +
+  function filaAjuste(k) {
+    var L = window.LIMITES[k];
+    return '<div class="fila-ajuste">' +
              '<span class="etiqueta-ajuste">' + L.etiqueta + "</span>" +
              '<div class="control-ajuste">' +
                '<button class="btn-mas-menos" data-campo="' + k + '" data-delta="-1"' +
@@ -663,8 +808,13 @@
                  ' aria-label="Subir ' + L.etiqueta + '">+</button>' +
              "</div>" +
            "</div>";
-    });
-    caja.innerHTML = h;
+  }
+
+  function pintarAjustes() {
+    document.getElementById("ajustesDuraciones").innerHTML =
+      window.CONTROLES_TIEMPO.map(filaAjuste).join("");
+    document.getElementById("ajustesSonido").innerHTML =
+      ["volumen", "repeticiones"].map(filaAjuste).join("");
 
     document.getElementById("presets").innerHTML = window.PRESETS.map(function (p) {
       var igual = Object.keys(p.cfg).every(function (k) { return prefs[k] === p.cfg[k]; });
@@ -674,9 +824,19 @@
              '<span class="preset-detalle">' + esc(p.detalle) + "</span></button>";
     }).join("");
 
+    document.getElementById("sonidos").innerHTML = window.SONIDOS.map(function (s) {
+      return '<button class="btn-ajuste preset" data-sonido="' + s.clave + '"' +
+             ' aria-pressed="' + (prefs.sonidoClave === s.clave ? "true" : "false") + '">' +
+             "<strong>" + esc(s.nombre) + "</strong><br>" +
+             '<span class="preset-detalle">' + esc(s.detalle) + "</span></button>";
+    }).join("");
+
     document.getElementById("chkAutoDescanso").checked = prefs.autoDescanso;
     document.getElementById("chkAutoEnfoque").checked = prefs.autoEnfoque;
     document.getElementById("chkSonido").checked = prefs.sonido;
+    document.getElementById("chkVoz").checked = prefs.voz;
+    document.getElementById("chkCuentaAtras").checked = prefs.cuentaAtras;
+    document.getElementById("chkTicTac").checked = prefs.tictac;
     document.getElementById("chkVibrar").checked = prefs.vibrar;
     document.getElementById("chkPantalla").checked = prefs.pantalla;
     document.getElementById("valorLetra").textContent = Math.round(prefs.escala * 100) + "%";
@@ -760,6 +920,28 @@
         return;
       }
 
+      if (b.dataset.sonido) {
+        prefs.sonidoClave = b.dataset.sonido;
+        guardarPrefs();
+        pintarAjustes();
+        /* Elegir un sonido lo hace sonar una vez: si no, hay que abrir el
+           menú, elegir, probar y volver para comparar con el siguiente. */
+        Avisos.desbloquear();
+        Avisos.alarma(1);
+        return;
+      }
+
+      if (b.id === "btnProbar") {
+        Avisos.desbloquear();
+        Avisos.alarma();
+        Avisos.vibrar("finEnfoque");
+        Voz.decir("Así te voy a avisar.");
+        return;
+      }
+
+      if (b.id === "btnImportar") { document.getElementById("archivoCopia").click(); return; }
+      if (b.id === "btnExportarCsv") { descargar(Guardado.exportarCsv(), "csv", "text/csv"); return; }
+
       if (b.dataset.tema) { prefs.tema = b.dataset.tema; guardarPrefs(); pintarAjustes(); return; }
 
       if (b.id === "btnLetraMenos" || b.id === "btnLetraMas") {
@@ -776,28 +958,68 @@
         return;
       }
 
-      if (b.id === "btnExportar") { descargarCopia(); return; }
+      if (b.id === "btnExportar") { descargar(Guardado.exportar(), "json", "application/json"); return; }
 
       if (b.id === "btnBorrarDatos") { borrarTodo(); return; }
     });
 
     panel.addEventListener("change", function (ev) {
       var c = ev.target;
+      if (c.id === "archivoCopia") { cargarCopia(c); return; }
       if (c.type !== "checkbox") return;
       var mapa = {
         chkAutoDescanso: "autoDescanso", chkAutoEnfoque: "autoEnfoque",
-        chkSonido: "sonido", chkVibrar: "vibrar", chkPantalla: "pantalla"
+        chkSonido: "sonido", chkVoz: "voz", chkCuentaAtras: "cuentaAtras",
+        chkTicTac: "tictac", chkVibrar: "vibrar", chkPantalla: "pantalla"
       };
       var k = mapa[c.id];
       if (!k) return;
       prefs[k] = c.checked;
       guardarPrefs();
-      if (k === "sonido" && c.checked) { Avisos.desbloquear(); Avisos.sonar("aviso"); }
+
+      if (k === "sonido" && c.checked) { Avisos.desbloquear(); Avisos.alarma(1); }
+      if (k === "voz" && c.checked) { Voz.decir("Te avisaré por voz."); }
+      if (k === "tictac") ajustarTicTac();
       if (k === "pantalla") {
         if (c.checked && Motor.estado(Date.now()).enMarcha) Avisos.pedirBloqueo();
         else if (!c.checked) Avisos.soltarBloqueo();
       }
     });
+  }
+
+  /* El tic-tac solo suena dentro del pomodoro: en el descanso estorba,
+     y en reposo no tiene sentido. */
+  function ajustarTicTac() {
+    var est = Motor.estado(Date.now());
+    if (prefs.tictac && est.fase === "enfoque" && est.enMarcha) Avisos.arrancarTicTac();
+    else Avisos.pararTicTac();
+  }
+
+  function cargarCopia(input) {
+    var archivo = input.files && input.files[0];
+    var mensaje = document.getElementById("mensajeCopia");
+    input.value = "";                       /* permite reelegir el mismo archivo */
+    if (!archivo) return;
+    if (typeof window.confirm === "function" &&
+        !window.confirm("Cargar la copia REEMPLAZA las tareas, el registro y los ajustes " +
+                        "de este dispositivo. ¿Seguir?")) {
+      mensaje.textContent = "No se cargó nada.";
+      return;
+    }
+    var lector = new FileReader();
+    lector.onload = function () {
+      var r = Guardado.importar(String(lector.result));
+      mensaje.textContent = r.mensaje;
+      if (!r.ok) return;
+      prefs = Guardado.prefs();
+      Motor._reiniciar();
+      Motor.configurar(prefs);
+      aplicarVista();
+      pintarAjustes();
+      pintar();
+    };
+    lector.onerror = function () { mensaje.textContent = "No se pudo leer el archivo."; };
+    lector.readAsText(archivo);
   }
 
   function marcarPresetActivo() {
@@ -808,12 +1030,12 @@
     });
   }
 
-  function descargarCopia() {
+  function descargar(contenido, extension, tipo) {
     try {
-      var blob = new Blob([Guardado.exportar()], { type: "application/json" });
+      var blob = new Blob([contenido], { type: tipo + ";charset=utf-8" });
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "kairos-" + Guardado.hoy() + ".json";
+      a.download = "kairos-" + Guardado.hoy() + "." + extension;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -939,6 +1161,17 @@
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") latir();
     });
+
+    /* Acceso directo del sistema («Empezar un pomodoro» al mantener
+       pulsado el icono de la app). Se limpia la dirección después para
+       que recargar no vuelva a arrancar uno sin querer. */
+    if (/[?&]accion=empezar\b/.test(location.search)) {
+      var t = Tareas.activa();
+      var eventos = Motor.arrancarSiguiente(Date.now(), t ? t.id : null);
+      if (eventos.length) procesar(eventos, Date.now());
+      try { history.replaceState(null, "", location.pathname + (location.hash || "#/")); }
+      catch (err) {}
+    }
 
     if (!location.hash) location.replace("#/");
     enrutar();

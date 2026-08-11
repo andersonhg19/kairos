@@ -78,6 +78,17 @@ window.Tareas = (function () {
     return listar().filter(function (t) { return t.activa && !t.hecha; })[0] || null;
   }
 
+  /* Ajustar la estimación sobre la marcha. Existe porque el método vive
+     de eso: calculas 3, te salen 5, y el dato solo sirve si lo corriges
+     en el momento en vez de borrar la tarea y crearla otra vez. */
+  function cambiarEstimacion(id, delta) {
+    var lista = listar();
+    lista.forEach(function (t) {
+      if (t.id === id) t.estimados = Math.max(1, Math.min(20, t.estimados + delta));
+    });
+    guardar(lista);
+  }
+
   function editar(id, campos) {
     var lista = listar();
     lista.forEach(function (t) {
@@ -160,6 +171,11 @@ window.Tareas = (function () {
       pendientes: pendientes.length,
       hechas: lista.length - pendientes.length,
       estimados: pendientes.reduce(function (a, t) { return a + t.estimados; }, 0),
+      /* Lo que de verdad falta: lo estimado menos lo que ya se hizo. Una
+         tarea de 8 con 6 hechos no son 8 pomodoros de trabajo por delante. */
+      restantes: pendientes.reduce(function (a, t) {
+        return a + Math.max(0, t.estimados - t.hechos);
+      }, 0),
       hechos: lista.reduce(function (a, t) { return a + t.hechos; }, 0)
     };
   }
@@ -171,6 +187,7 @@ window.Tareas = (function () {
     activar: activar,
     activa: activa,
     editar: editar,
+    cambiarEstimacion: cambiarEstimacion,
     marcarHecha: marcarHecha,
     borrar: borrar,
     limpiarHechas: limpiarHechas,

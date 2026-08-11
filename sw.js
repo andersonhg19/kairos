@@ -14,7 +14,7 @@
    mano: se desincroniza y la prueba lo caza.
    ============================================================ */
 
-var VERSION = "kairos-v1";
+var VERSION = "kairos-v2";
 
 var ARCHIVOS = [
   "./",
@@ -27,6 +27,7 @@ var ARCHIVOS = [
   "assets/js/config.js",
   "assets/js/motor.js",
   "assets/js/tareas.js",
+  "assets/js/voz.js",
   "assets/iconos/icono-180.png",
   "assets/iconos/icono-192.png",
   "assets/iconos/icono-512-maskable.png",

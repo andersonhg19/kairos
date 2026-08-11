@@ -55,6 +55,14 @@ function documentoListo() {
 window.addEventListener("error", e => errores.push("window.onerror: " + e.message));
 
 /* ---------- APIs que la app usa y jsdom no trae ---------- */
+const dicho = [];
+window.speechSynthesis = {
+  getVoices: () => [{ lang: "es-CO", name: "prueba" }],
+  speak(f) { dicho.push(f.text); },
+  cancel() {},
+  addEventListener() {}
+};
+window.SpeechSynthesisUtterance = function (t) { this.text = t; };
 window.navigator.vibrate = () => true;
 window.scrollTo = () => {};
 let confirmaciones = 0;
@@ -176,6 +184,27 @@ segunda.querySelector('[data-accion="activar"]')
 igual($$(".tarea")[1].dataset.activa, "si", "se puede cambiar la tarea activa");
 igual($$('.tarea[data-activa="si"]').length, 1, "y sigue habiendo solo una");
 
+/* Corregir la estimación sobre la marcha */
+const estimadosAntes = window.Tareas.listar()[0].estimados;
+$$(".tarea")[0].querySelector('[data-accion="masEst"]')
+  .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+igual(window.Tareas.listar()[0].estimados, estimadosAntes + 1, "se puede subir la estimación");
+$$(".tarea")[0].querySelector('[data-accion="menosEst"]')
+  .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+igual(window.Tareas.listar()[0].estimados, estimadosAntes, "y bajarla");
+for (let i = 0; i < 30; i++) {
+  $$(".tarea")[0].querySelector('[data-accion="menosEst"]')
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+}
+igual(window.Tareas.listar()[0].estimados, 1, "pero nunca por debajo de 1 pomodoro");
+for (let i = 0; i < 2; i++) {
+  $$(".tarea")[0].querySelector('[data-accion="masEst"]')
+    .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+}
+
+comprobar(/terminas a las \d+:\d\d/.test(texto()),
+  "la lista debería decir a qué hora terminarías");
+
 /* Reordenar */
 const antes = $$(".tarea-texto").map(x => x.textContent);
 $$(".tarea")[2].querySelector('[data-accion="subir"]')
@@ -233,6 +262,18 @@ pulsar('[data-accion="externa"]');
 comprobar(/Yo mismo · 2/.test(texto()), "cuenta las interrupciones propias");
 comprobar(/Alguien · 1/.test(texto()), "y las de fuera");
 
+/* Apuntar lo que se te cruzó: el protocolo de Cirillo. Crea la tarea Y
+   cuenta la interrupción interna, sin sacarte del pomodoro. */
+const tareasAntes = window.Tareas.listar().length;
+$("#apunteTexto").value = "Llamar al banco";
+$("#apunte").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+igual(window.Tareas.listar().length, tareasAntes + 1, "lo apuntado se guarda como tarea");
+comprobar(window.Tareas.listar().some(t => t.texto === "Llamar al banco"),
+  "y con el texto que se escribió");
+comprobar(/Yo mismo · 3/.test(texto()), "apuntar cuenta como interrupción interna");
+igual(window.Motor.estado(ahora).fase, "enfoque", "y NO saca del pomodoro");
+igual($("#apunteTexto").value, "", "el campo se vacía");
+
 /* Pausa */
 pulsar('[data-accion="pausa"]');
 comprobar(/Reanudar/.test(texto()), "el botón pasa a Reanudar");
@@ -249,9 +290,13 @@ igual($("#relojNumero").textContent, "29:00", "el botón +5 min alarga el pomodo
 /* Hasta el final */
 avanzar(30); latir();
 igual(window.Guardado.dia().pomodoros, 1, "el pomodoro queda registrado");
-igual(window.Guardado.dia().internas, 2, "y sus interrupciones internas");
+igual(window.Guardado.dia().internas, 3, "y sus interrupciones internas (dos botones y un apunte)");
 igual(window.Guardado.dia().externas, 1, "y las externas");
 igual(window.Tareas.buscar(tareaActiva.id).hechos, 1, "se le apunta a la tarea que estaba activa");
+comprobar(dicho.some(t => /Pomodoro terminado/i.test(t)),
+  "la voz no anunció el final del pomodoro");
+comprobar(dicho.some(t => /minutos/i.test(t)),
+  "la voz debería decir cuánto dura el descanso");
 igual($(".pantalla").dataset.fase, "corto",
   "el descanso corto arranca solo (viene activado de fábrica)");
 comprobar($("#banderin").hidden, "sin atraso no hace falta banderín");
@@ -312,6 +357,13 @@ igual($$(".barra").length, 7, "el gráfico tiene 7 barras");
 $$(".barra").forEach(b => comprobar(!!b.getAttribute("aria-label"),
   "cada barra debe describirse para el lector de pantalla"));
 comprobar(/Constancia/.test(texto()), "hay racha");
+comprobar(/Desde el principio/.test(texto()), "hay totales acumulados");
+
+pulsar('[data-accion="dias30"]');
+igual($$(".barra").length, 30, "se puede ver el mes entero");
+igual($('[data-accion="dias30"]').getAttribute("aria-pressed"), "true", "y el rango queda marcado");
+pulsar('[data-accion="dias7"]');
+igual($$(".barra").length, 7, "y volver a la semana");
 
 /* ============================================================
    9. Ajustes
@@ -320,8 +372,10 @@ ir("#/");
 pulsar("#btnAjustes");
 comprobar(!$("#panelAjustes").hidden, "el panel se abre");
 igual($("#btnAjustes").getAttribute("aria-expanded"), "true", "y lo dice a quien no lo ve");
-igual($$(".preset").length, window.PRESETS.length, "están todos los preajustes");
-igual($$(".fila-ajuste").length, 5, "están los cinco controles de duración");
+igual($$("[data-preset]").length, window.PRESETS.length, "están todos los preajustes");
+igual($$("[data-sonido]").length, window.SONIDOS.length, "están todos los sonidos");
+igual($$(".fila-ajuste").length, window.CONTROLES_TIEMPO.length + 2,
+  "faltan controles: los de tiempo más volumen y repeticiones");
 
 /* Preajuste */
 pulsar('[data-preset="hondo"]');
@@ -395,7 +449,56 @@ igual(window.Motor.estado(ahora).fase, "inactivo",
   "escribir un espacio en el campo NO arranca el temporizador");
 
 /* ============================================================
-   11. Borrar todo
+   11. Sonido, copia de seguridad y CSV
+   ============================================================ */
+pulsar("#btnAjustes");
+pulsar('[data-sonido="timbre"]');
+igual(window.Guardado.prefs().sonidoClave, "timbre", "se puede elegir otro sonido");
+igual($('[data-sonido="timbre"]').getAttribute("aria-pressed"), "true", "y queda marcado");
+
+pulsar('[data-campo="volumen"][data-delta="-1"]');
+comprobar(window.Guardado.prefs().volumen < 70, "el volumen baja");
+for (let i = 0; i < 20; i++) pulsar('[data-campo="volumen"][data-delta="-1"]');
+igual(window.Guardado.prefs().volumen, 0, "y llega a cero sin pasarse");
+for (let i = 0; i < 20; i++) pulsar('[data-campo="volumen"][data-delta="1"]');
+igual(window.Guardado.prefs().volumen, 100, "y sube hasta 100 sin pasarse");
+
+pulsar('[data-campo="repeticiones"][data-delta="1"]');
+igual(window.Guardado.prefs().repeticiones, 4, "se pueden pedir más repeticiones");
+
+const chkTic = $("#chkTicTac");
+chkTic.checked = true;
+chkTic.dispatchEvent(new window.Event("change", { bubbles: true }));
+igual(window.Guardado.prefs().tictac, true, "el tic-tac se puede activar");
+chkTic.checked = false;
+chkTic.dispatchEvent(new window.Event("change", { bubbles: true }));
+
+/* El CSV, tal como lo abriría una hoja de cálculo */
+const csv = window.Guardado.exportarCsv().split("\r\n");
+comprobar(csv[0].startsWith("fecha,pomodoros,minutos"), "la cabecera del CSV no es la esperada");
+comprobar(csv.length >= 2, "el CSV debería traer al menos un día");
+comprobar(/^\d{4}-\d\d-\d\d,\d+,\d+,\d+,\d+$/.test(csv[1]),
+  "la fila del CSV está mal formada: " + csv[1]);
+
+/* Cargar una copia: lo que no valida se rechaza sin tocar nada */
+const copia = window.Guardado.exportar();
+const antesDeImportar = window.Guardado.resumen().pomodoros;
+comprobar(!window.Guardado.importar("esto no es json").ok, "un archivo cualquiera se rechaza");
+comprobar(!window.Guardado.importar('{"hola":1}').ok, "un JSON sin datos de Kairós se rechaza");
+comprobar(!window.Guardado.importar('{"datos":{"tareas":"no soy lista"}}').ok,
+  "una copia con las tareas dañadas se rechaza");
+igual(window.Guardado.resumen().pomodoros, antesDeImportar,
+  "un rechazo no debe tocar lo que ya había");
+
+window.Guardado.borrarTodo();
+igual(window.Guardado.resumen().pomodoros, 0, "punto de partida limpio");
+const r = window.Guardado.importar(copia);
+comprobar(r.ok, "la copia buena tiene que cargarse: " + r.mensaje);
+igual(window.Guardado.resumen().pomodoros, antesDeImportar, "y devolver los pomodoros");
+comprobar(/tareas/.test(r.mensaje), "el mensaje dice qué se cargó");
+
+/* ============================================================
+   12. Borrar todo
    ============================================================ */
 ir("#/");
 pulsar("#btnAjustes");

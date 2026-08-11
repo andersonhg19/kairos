@@ -45,8 +45,9 @@ El reparto es estricto y conviene mantenerlo:
 
 | Archivo | Qué sabe | Qué NO sabe |
 |---|---|---|
-| `config.js` | Duraciones, límites, preajustes, textos de la guía | Nada más: no tiene lógica |
+| `config.js` | Duraciones, límites, preajustes, sonidos, textos de la guía | Nada más: no tiene lógica |
 | `almacenamiento.js` | `localStorage` | Qué significan los datos |
+| `voz.js` | La síntesis de voz | Cuándo hay que hablar |
 | `avisos.js` | Sonido, vibración, notificación, Wake Lock | Fases y tareas |
 | `motor.js` | La máquina de estados del temporizador | El DOM, el reloj, el almacén |
 | `tareas.js` | La lista y sus reglas | El DOM |
@@ -76,6 +77,29 @@ El reparto es estricto y conviene mantenerlo:
 **Un pomodoro solo se cuenta cuando el motor emite `faseTerminada`**, y si eso
 ocurrió con la app de fondo se avisa y se ofrece «No contarlo». La app no inventa
 datos: es la única forma de que el registro sirva para algo.
+
+## Los avisos: la lección que costó la v1
+
+La primera versión pitaba **0,62 segundos**. El código funcionaba —el
+`AudioContext` estaba vivo, las notas se programaban, una prueba que contara
+llamadas habría pasado— y aun así Anderson no se enteraba de que el pomodoro
+había terminado. **Comprobar que el sonido se emite no es comprobar que se oye.**
+
+De ahí salieron cuatro decisiones:
+
+1. **La alarma se repite** (1–10 veces, ajustable) y dura segundos, no décimas.
+   `prueba-avisos.js` mide la duración con el reloj del audio y falla por debajo
+   de 4 segundos.
+2. **Cuatro canales a la vez**: sonido, voz, vibración y notificación. Si el
+   navegador bloquea uno, quedan tres. La voz es la red: dice qué pasó y qué toca.
+3. **Se calla al tocar la pantalla**, con un escucha global en captura. Sin eso,
+   una alarma de ocho repeticiones sería un castigo.
+4. **Hay un botón «Probar»** y elegir un sonido lo hace sonar. Nadie debería
+   descubrir que no se oía después de perder un pomodoro.
+
+El **tic-tac** se programa contra el reloj del `AudioContext` con medio segundo de
+adelanto, no con `setInterval`: en una pestaña de fondo un `setInterval` se
+ralentiza a uno por segundo y el tic-tac cojearía.
 
 ## Reglas del método que están en el código
 
@@ -116,6 +140,15 @@ No son adornos; son la diferencia entre un cronómetro y el método:
    política del navegador: se trabaja con ella.
 9. **El permiso de notificaciones se pide desde un botón**, nunca al cargar.
    Pedirlo de golpe al entrar es la forma más rápida de que te digan que no.
+10. **`window.speechSynthesis` es de solo lectura.** Asignarle un espía encima no
+    falla: no hace nada. La prueba se queda mirando un objeto que nunca se llena
+    mientras habla el sintetizador de verdad. Hay que usar `Object.defineProperty`.
+11. **Los `em` de un mismo nombre se multiplican al anidarse** (ver punto 3), y por
+    eso `.preset` se reutiliza para preajustes y sonidos pero las pruebas cuentan
+    por `[data-preset]` y `[data-sonido]`, no por la clase.
+12. **El `input[type=file]` va recortado con `.solo-lectores`, no con `display:none`**:
+    hay navegadores que no abren el explorador desde un input realmente oculto. La
+    prueba visual lo exime del mínimo de 44 px porque quien se toca es el botón.
 
 ## Al cambiar cualquier archivo
 

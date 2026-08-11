@@ -351,6 +351,10 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .interrupciones .fila-doble { margin-bottom: var(--e2); }
 
+.apunte { display: flex; gap: var(--e2); align-items: stretch; }
+.apunte .campo { flex: 1; min-width: 0; }
+.apunte .btn-ajuste { flex: none; }
+
 .nota-ajuste {
   font-size: var(--t-menor);
   color: var(--texto-suave);
@@ -406,6 +410,8 @@ ul { margin: 0; padding: 0; list-style: none; }
 .casilla-tarea input { width: 1.4em; height: 1.4em; flex: none; accent-color: var(--acento); }
 .tarea-texto { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .tarea-cuenta { display: flex; align-items: center; gap: var(--e2); flex-wrap: wrap; margin: var(--e1) 0 0; }
+.estimar { display: flex; gap: var(--e1); margin-left: auto; }
+.estimar .btn-icono { border: 1px solid var(--borde); font-weight: 700; }
 .tarea-acciones { display: flex; gap: var(--e2); margin-top: var(--e2); align-items: stretch; }
 .tarea-acciones .btn-icono { border: 1px solid var(--borde); flex: none; }
 .aviso-tarea {
@@ -422,6 +428,13 @@ ul { margin: 0; padding: 0; list-style: none; }
 /* ============================================================
    REGISTRO
    ============================================================ */
+.cabecera-tarjeta {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--e2); flex-wrap: wrap;
+}
+.fila-rango { flex: none; }
+.fila-rango .btn-ajuste { min-width: var(--toque); flex: none; }
+
 .cifra-grande {
   font-family: var(--fuente-num);
   font-size: var(--t-cifra); font-weight: 800;
@@ -528,6 +541,14 @@ ul { margin: 0; padding: 0; list-style: none; }
 .interruptor input { width: 1.4em; height: 1.4em; flex: none; accent-color: var(--acento); }
 
 .fila-temas { margin-top: var(--e2); }
+
+/* El botón de probar el aviso es el más importante de los ajustes: sin él
+   nadie sabe si el sonido funciona hasta que se pierde un pomodoro. */
+.btn-probar {
+  background: var(--acento-suave);
+  border-color: var(--acento);
+  font-weight: 700;
+}
 
 /* ============================================================
    AVISOS FLOTANTES

@@ -11,6 +11,11 @@
   "background_color": "#0A0E14",
   "theme_color": "#0A0E14",
   "categories": ["productivity", "utilities"],
+  "shortcuts": [
+    { "name": "Empezar un pomodoro", "short_name": "Empezar", "url": "./?accion=empezar#/" },
+    { "name": "Tareas de hoy", "short_name": "Tareas", "url": "./#/tareas" },
+    { "name": "Registro", "short_name": "Registro", "url": "./#/registro" }
+  ],
   "icons": [
     { "src": "assets/iconos/icono-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "assets/iconos/icono-192.png", "sizes": "192x192", "type": "image/png" },

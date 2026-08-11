@@ -43,17 +43,31 @@ Todo esto está también dentro de la app, en la pestaña **Guía**.
 
 - **Temporizador** de tres fases con anillo, cuenta atrás y el tiempo restante en el
   título de la pestaña, para verlo sin cambiar de ventana.
-- **Tareas** con estimación en pomodoros. La tarea activa recibe el pomodoro cuando
-  suena. Avisa si una tarea se pasa de larga.
-- **Interrupciones**: dos botones, «Yo mismo» y «Alguien». Anotar no rompe el
-  pomodoro; salir de él, sí.
-- **Registro**: pomodoros y tiempo enfocado de hoy, gráfico de los últimos 7 días,
-  interrupciones y racha de días seguidos.
+- **Te avisa de verdad.** Es lo más importante de la app: el método solo funciona
+  si te olvidas del reloj, y eso exige confiar en el aviso.
+  - Alarma que **se repite** (1 a 10 veces), con **volumen** y **cuatro sonidos** a
+    elegir: campana, timbre, marimba o pitido. Se calla en cuanto tocas la pantalla.
+  - **Voz**: «Pomodoro terminado. Van 3 hoy. Descanso corto de 5 minutos.»
+  - **Vibración**, **notificación** del sistema si estás en otra pestaña, y aviso
+    en los **últimos 3 segundos** de cada fase.
+  - **Tic-tac** opcional durante el pomodoro. Cirillo lo describía como «un sonido
+    tranquilizador: está sonando, estoy trabajando, y todo va bien».
+  - Botón **«Probar el aviso»**, para no descubrir a la mala que no se oía.
+- **Tareas** con estimación en pomodoros, corregible sobre la marcha. La tarea
+  activa recibe el pomodoro cuando suena. Avisa si una tarea se pasa de larga.
+- **Interrupciones**: «Yo mismo» y «Alguien». Y lo que se te cruzó por la cabeza
+  **se apunta como tarea sin salir del pomodoro**, que es el protocolo de Cirillo.
+- **Hora estimada de fin**: «faltan 6 pomodoros, terminas a las 17:40». Convierte
+  una lista de tareas en una decisión.
+- **Registro**: hoy, gráfico de 7 o 30 días, totales del mes y de siempre,
+  interrupciones (con el porcentaje que te haces tú) y racha de días seguidos.
 - **Ajustes**: cuatro preajustes, duraciones a medida, encadenado automático,
-  sonido, vibración, notificaciones, pantalla encendida, tres temas y tamaño de letra.
-- **Funciona sin internet** y se instala como aplicación en el celular.
-- **Nada sale del dispositivo.** Todo vive en el almacén del navegador, y hay un
-  botón para descargarlo y otro para borrarlo.
+  todo el sistema de avisos, tres temas y tamaño de letra.
+- **Funciona sin internet** y se instala como aplicación en el celular, con accesos
+  directos para empezar un pomodoro desde el icono.
+- **Nada sale del dispositivo.** Todo vive en el almacén del navegador. Puedes
+  **descargar una copia**, **cargarla** en otro dispositivo, sacar el registro en
+  **CSV** o borrarlo todo.
 
 ### Atajos
 
@@ -86,7 +100,8 @@ npm run qa          # completo: además abre Chromium de verdad
 |---|---|
 | `validar-datos.js` | Sin dependencias. Sintaxis, archivos que faltan, la lista del service worker desincronizada, versiones que no coinciden, variables de CSS inventadas, temas incompletos, datos de configuración fuera de rango. |
 | `prueba-motor.js` | El temporizador entero, con el reloj inyectado: pausas, series, encadenado, pestaña congelada, app cerrada a mitad de pomodoro, configuraciones absurdas. Sin navegador y en un parpadeo. |
-| `prueba-humo.js` | jsdom. Recorre la app como una persona: crea tareas, arranca, pausa, anota interrupciones, termina un pomodoro completo, mira el registro y cambia los ajustes. |
+| `prueba-humo.js` | jsdom. Recorre la app como una persona: crea tareas, arranca, pausa, anota interrupciones, termina un pomodoro completo, mira el registro, carga una copia y cambia los ajustes. |
+| `prueba-avisos.js` | Chromium real, espiando el Web Audio. **Mide el sonido**: cuánto dura la alarma, cuántas veces suena, que el volumen a cero calla, que tocar la pantalla la corta, que el tic-tac va a un tic por segundo y solo dentro del pomodoro, y que la voz dice lo que tiene que decir. |
 | `prueba-visual.js` | Chromium real. Lo que jsdom no ve: qué tapa qué, qué se sale de la pantalla, áreas tocables, el foco, el anillo. 36 combinaciones de pantalla, tema y tamaño de letra. Deja capturas en `pruebas/capturas/`. |
 | `prueba-regresiones.js` | Un caso por cada error que ya se coló una vez. |
 | `prueba-pwa.js` | Manifest e iconos, **modo sin conexión de verdad**, contraste **por barrido** (todo texto, 5 pantallas × 3 temas, AAA) y accesibilidad. |

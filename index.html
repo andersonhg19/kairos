@@ -58,19 +58,52 @@
   </div>
 
   <div class="grupo-ajuste">
-    <h2 class="titulo-ajuste">Avisos</h2>
+    <h2 class="titulo-ajuste">Cómo te avisa</h2>
+
     <label class="interruptor">
       <input type="checkbox" id="chkSonido">
-      <span>Sonar al cambiar de fase</span>
+      <span>Sonar al terminar cada fase</span>
+    </label>
+
+    <div class="rejilla-presets" id="sonidos"></div>
+
+    <div id="ajustesSonido"></div>
+
+    <div class="fila-botones">
+      <button class="btn-ajuste btn-probar" id="btnProbar">🔊 Probar el aviso</button>
+    </div>
+    <p class="nota-ajuste">
+      Pruébalo antes de fiarte de él. Suena las veces que digas arriba y
+      <strong>se calla en cuanto tocas la pantalla</strong>.
+    </p>
+
+    <label class="interruptor">
+      <input type="checkbox" id="chkVoz">
+      <span>Avisar también por voz («Pomodoro terminado. Descansa.»)</span>
     </label>
     <label class="interruptor">
+      <input type="checkbox" id="chkCuentaAtras">
+      <span>Marcar los últimos 3 segundos de cada fase</span>
+    </label>
+    <label class="interruptor">
+      <input type="checkbox" id="chkTicTac">
+      <span>Tic-tac durante el pomodoro</span>
+    </label>
+    <p class="nota-ajuste">
+      El tic-tac es parte del invento: el temporizador de cocina de Cirillo
+      lo hacía. Él lo describía como «un sonido tranquilizador: está
+      sonando, estoy trabajando, y todo va bien».
+    </p>
+
+    <label class="interruptor">
       <input type="checkbox" id="chkVibrar">
-      <span>Vibrar al cambiar de fase</span>
+      <span>Vibrar al terminar cada fase</span>
     </label>
     <label class="interruptor">
       <input type="checkbox" id="chkPantalla">
       <span>Mantener la pantalla encendida mientras corre</span>
     </label>
+
     <div class="fila-botones">
       <button class="btn-ajuste" id="btnNotificaciones">Activar notificaciones</button>
     </div>
@@ -106,8 +139,21 @@
     <p class="nota-ajuste" id="resumenDatos" aria-live="polite"></p>
     <div class="fila-botones">
       <button class="btn-ajuste" id="btnExportar">Descargar copia</button>
+      <button class="btn-ajuste" id="btnImportar">Cargar una copia</button>
+    </div>
+    <div class="fila-botones">
+      <button class="btn-ajuste" id="btnExportarCsv">Registro en CSV</button>
       <button class="btn-ajuste" id="btnBorrarDatos">Borrar lo guardado</button>
     </div>
+    <!-- El input vive aquí y no se pinta: los navegadores solo abren el
+         explorador de archivos desde un click real sobre un input file. -->
+    <input type="file" id="archivoCopia" accept="application/json,.json"
+           class="solo-lectores" aria-label="Elegir el archivo de copia">
+    <p class="nota-ajuste" id="mensajeCopia" aria-live="polite"></p>
+    <p class="nota-ajuste">
+      Si cambias de teléfono o borras los datos del navegador, esto se
+      pierde. Descargar una copia de vez en cuando es la única red.
+    </p>
   </div>
 
   <p class="nota-ajuste" id="versionApp"></p>
@@ -141,6 +187,7 @@
 
 <script src="assets/js/config.js"></script>
 <script src="assets/js/almacenamiento.js"></script>
+<script src="assets/js/voz.js"></script>
 <script src="assets/js/avisos.js"></script>
 <script src="assets/js/motor.js"></script>
 <script src="assets/js/tareas.js"></script>
