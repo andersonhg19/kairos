@@ -1,31 +1,45 @@
 /* ============================================================
    AVISOS — sonido, voz, vibración, notificación y pantalla
 
-   El problema real: cuando suena el pomodoro casi nunca estás
-   mirando la pestaña. Ese es el objetivo del método —olvidarte
-   del reloj— y por eso el aviso es lo más importante de la app.
+   Este archivo ha cambiado tres veces por el mismo motivo, y las
+   tres lecciones están aquí porque son la razón de que exista
+   la app: si el aviso no llega, el método no funciona.
 
-   La primera versión pitaba 0,62 segundos. Sonaba, pero nadie
-   concentrado se entera de 0,62 segundos. Ahora:
+   v1: la alarma duraba 0,62 s. Sonaba y nadie se enteraba.
+   v2: la cuenta atrás eran chasquidos de 100 ms.
+   v3: con vídeos de fondo seguía sin enterarse. Y ahí estaba
+       el problema de verdad, que no era de volumen:
 
-   · La alarma SE REPITE (1 a 10 veces, ajustable) con su volumen.
-   · Además HABLA. Si el sonido no llegó, la voz dice qué pasó.
-   · VIBRA, y NOTIFICA si estás en otra pestaña.
-   · Se calla sola al terminar, o en cuanto tocas la pantalla.
+   ---------------------------------------------------------
+   EL NAVEGADOR CONGELA LA PESTAÑA
+   ---------------------------------------------------------
+   Chrome limita los temporizadores de una pestaña oculta a uno
+   por segundo, y **a uno por minuto si lleva más de 5 minutos
+   sin mirarse**. O sea: durante un pomodoro entero en segundo
+   plano, `setInterval` apenas late. La cuenta atrás no llegaba
+   a sonar nunca y la alarma salía hasta un minuto tarde.
 
-   Sobre el permiso del navegador
-   ------------------------------
-   No se deja sonar a una página con la que nadie ha interactuado.
-   No se pelea con esa regla: el AudioContext se crea en el primer
-   toque (`desbloquear`, que llama el botón «Empezar»). A partir de
-   ahí suena aunque la pestaña esté de fondo.
+   La solución no es pelearse con el navegador: es no depender
+   de él. El reloj del AudioContext corre en el hardware de
+   audio, no en JavaScript, y `start(t)` programa una nota para
+   un instante exacto. Así que **el aviso entero —cuenta atrás y
+   alarma— se programa por adelantado, en cuanto arranca la
+   fase**. Aunque JavaScript quede congelado veinticinco minutos,
+   el sonido sale a su hora.
 
-   Sobre el tic-tac
-   ----------------
-   Opcional y apagado de fábrica, pero es parte del invento: el
-   temporizador de cocina de Cirillo hacía tic-tac. Se programa
-   contra el RELOJ DEL AUDIO, no con setInterval: un setInterval
-   en una pestaña de fondo se ralentiza y el tic-tac cojearía.
+   Y para que la app se entere de que sonó sin depender tampoco
+   de un temporizador, se programa un nodo mudo que termina en
+   ese mismo instante: su evento `onended` es un evento de audio,
+   no un `setTimeout`, y no lo alcanza la limitación.
+
+   ---------------------------------------------------------
+   QUÉ NO SE PUEDE HACER
+   ---------------------------------------------------------
+   Bajarle el volumen a un vídeo de otra pestaña. Ninguna API lo
+   permite, y es a propósito. Lo que sí se puede es sonar en la
+   banda que atraviesa: 2000–4000 Hz es donde el oído es más
+   sensible y donde un aviso se separa de las voces y la música.
+   De ahí el sonido «Sirena».
    ============================================================ */
 
 window.Avisos = (function () {
@@ -33,25 +47,34 @@ window.Avisos = (function () {
 
   var audio = null;
   var salida = null;       /* compresor: todo pasa por aquí antes del altavoz */
-  var sonando = [];        /* osciladores en marcha, para poder callarlos */
-  var relojTic = null;     /* intervalo del programador de tic-tac */
-  var proximoTic = 0;      /* momento del próximo tic, en tiempo de audio */
+
+  /* Dos listas, y la diferencia importa: `inmediatos` es lo que suena
+     ahora —tocar la pantalla lo calla— y `futuros` es el aviso ya
+     programado para dentro de un rato, que NO debe callarse porque
+     alguien toque la pantalla a mitad del pomodoro. */
+  var inmediatos = [];
+  var futuros = [];
+  var finProgramado = 0;   /* instante de audio en que termina la fase */
+  var alDisparar = null;
+
+  var relojTic = null;
+  var proximoTic = 0;
   var cuentaTic = 0;
-  var bloqueo = null;      /* Wake Lock */
+  var bloqueo = null;
   var quiereBloqueo = false;
 
-  var ADELANTO = 0.5;      /* cuánto se programa por delante, en segundos */
+  var ADELANTO = 0.5;
 
   /* ---------------- motor de sonido ---------------- */
 
   /* Todo sale por un COMPRESOR y no directo al altavoz.
 
      Una senoidal de un oscilador ya viene al máximo: subirla no es
-     posible, solo se puede atenuar. Y cuando la campana suma cuatro
+     posible, solo se puede atenuar. Y cuando un sonido suma cuatro
      notas a la vez, sin compresor hay que bajarlas todas para que no
-     saturen, y el aviso acaba sonando flojo —que es lo que pasaba.
-     El compresor recorta los picos y levanta lo bajo, así que se puede
-     programar cada nota casi a tope sin distorsionar. */
+     saturen, y el aviso acaba sonando flojo. El compresor recorta los
+     picos y levanta lo bajo, así que se puede programar cada nota casi
+     a tope sin distorsionar. */
   function crearSalida() {
     try {
       var c = audio.createDynamicsCompressor();
@@ -75,13 +98,18 @@ window.Avisos = (function () {
     } catch (err) { return false; }
   }
 
+  function ahoraAudio() { return audio ? audio.currentTime : 0; }
+
   function volumen() {
     var p = Guardado.prefs();
     return p.sonido ? Math.max(0, Math.min(1, p.volumen / 100)) : 0;
   }
 
-  /* Programa un golpe. `cuando` va en el reloj del AudioContext. */
-  function golpe(g, cuando, escala) {
+  /* Programa un golpe en el reloj del audio y lo anota en `lista`.
+     Si el golpe trae `f2`, la frecuencia barre de `f` a `f2`: eso es lo
+     que convierte un pitido en una sirena, y una sirena atraviesa un
+     vídeo de fondo como no lo hace una nota fija. */
+  function golpe(g, cuando, escala, lista) {
     /* 0,9 y no 0,5: con el compresor detrás se puede llegar casi al tope
        sin saturar, y de ahí sale la diferencia entre «suena» y «se oye». */
     var pico = Math.max(0.0002, Math.min(1, (g.g || 1) * escala * 0.9));
@@ -89,7 +117,8 @@ window.Avisos = (function () {
     var ganancia = audio.createGain();
     var t0 = cuando + (g.t || 0);
     o.type = g.onda || "sine";
-    o.frequency.value = g.f;
+    o.frequency.setValueAtTime(g.f, t0);
+    if (g.f2) o.frequency.linearRampToValueAtTime(g.f2, t0 + g.d);
     /* Rampas exponenciales y nunca un corte seco: un corte suena a
        chasquido en los altavoces del celular. */
     ganancia.gain.setValueAtTime(0.0001, t0);
@@ -98,11 +127,19 @@ window.Avisos = (function () {
     o.connect(ganancia); ganancia.connect(salida || audio.destination);
     o.start(t0);
     o.stop(t0 + g.d + 0.02);
-    sonando.push(o);
-    o.onended = function () {
-      var i = sonando.indexOf(o);
-      if (i >= 0) sonando.splice(i, 1);
-    };
+    var nodo = { o: o, ini: t0, fin: t0 + g.d + 0.02 };
+    (lista || inmediatos).push(nodo);
+    o.onended = function () { quitar(nodo, lista || inmediatos); };
+    return nodo;
+  }
+
+  function quitar(nodo, lista) {
+    var i = lista.indexOf(nodo);
+    if (i >= 0) lista.splice(i, 1);
+  }
+
+  function parar(nodo) {
+    try { nodo.o.stop(); } catch (err) {}
   }
 
   function sonidoActual() {
@@ -111,7 +148,111 @@ window.Avisos = (function () {
            window.SONIDOS[0];
   }
 
-  /* Una señal corta: arranque, cuenta atrás, tic. */
+  /* Cuántas veces suena la alarma. «Insistente» no es un número mayor:
+     es sonar hasta que alguien la calle, con un tope para no torturar
+     a nadie que se haya ido de casa. */
+  function repeticionesDe() {
+    var p = Guardado.prefs();
+    var s = sonidoActual();
+    if (!p.insistente) return Math.max(1, Math.min(10, p.repeticiones));
+    return Math.max(p.repeticiones, Math.ceil(120 / (s.dur + 0.25)));
+  }
+
+  function programarAlarma(base, veces, lista) {
+    var v = volumen();
+    if (!v) return 0;
+    var s = sonidoActual();
+    var n = veces || repeticionesDe();
+    for (var i = 0; i < n; i++) {
+      var cuando = base + i * (s.dur + 0.25);
+      /* eslint-disable no-loop-func */
+      s.golpes.forEach(function (g) { golpe(g, cuando, v, lista); });
+    }
+    return n * (s.dur + 0.25);
+  }
+
+  function programarCuentaAtras(base, lista) {
+    var v = volumen();
+    if (!v) return;
+    var segundos = Guardado.prefs().cuentaAtrasSeg;
+    for (var i = segundos; i >= 1; i--) {
+      var cuando = base - i;
+      if (cuando <= ahoraAudio()) continue;
+      var toque = window.SENALES[i === 1 ? "cuentaAtrasFinal" : "cuentaAtras"];
+      /* eslint-disable no-loop-func */
+      toque.forEach(function (g) { golpe(g, cuando, v, lista); });
+    }
+  }
+
+  /* ---------------- el aviso programado por adelantado ---------------- */
+
+  /* LA PIEZA CLAVE. Deja el aviso entero encolado en el hardware de
+     audio para dentro de `segundos`. A partir de aquí puede congelarse
+     JavaScript entero: el sonido sale igual. */
+  function programarFinal(segundos, callback) {
+    cancelarProgramado();
+    if (!desbloquear()) return false;
+    if (!(segundos > 0)) return false;
+
+    var base = ahoraAudio() + segundos;
+    finProgramado = base;
+    alDisparar = callback || null;
+
+    programarCuentaAtras(base, futuros);
+    programarAlarma(base, null, futuros);
+
+    /* Nodo mudo que termina exactamente al final de la fase. Su evento
+       `onended` es la forma de enterarse a tiempo sin usar temporizadores,
+       que es justo lo que el navegador limita. */
+    try {
+      /* Una fuente constante a cero, no un oscilador: no suena, no gasta
+         y nadie la puede confundir con una nota. Solo está por su
+         `onended`, que es el aviso puntual que los temporizadores del
+         navegador ya no saben dar. */
+      var g = audio.createGain();
+      g.gain.value = 0;
+      g.connect(salida || audio.destination);
+      var o = audio.createConstantSource
+        ? audio.createConstantSource()
+        : audio.createOscillator();
+      if (o.offset) o.offset.value = 0;
+      o.connect(g);
+      o.start(ahoraAudio());
+      o.stop(base);
+      o.onended = function () {
+        /* Lo que ya está sonando deja de ser «futuro»: pasa a la lista de
+           lo inmediato para que tocar la pantalla lo calle, y para que
+           reprogramar la fase siguiente no lo corte a media alarma. */
+        inmediatos = inmediatos.concat(futuros);
+        futuros = [];
+        var avisar = alDisparar;
+        alDisparar = null;
+        if (avisar) avisar();
+      };
+      futuros.push({ o: o, ini: ahoraAudio(), fin: base, mudo: true });
+    } catch (err) { /* sin disparador quedan el latido normal y el sonido */ }
+
+    return true;
+  }
+
+  function cancelarProgramado() {
+    futuros.slice().forEach(parar);
+    futuros = [];
+    finProgramado = 0;
+    alDisparar = null;
+  }
+
+  /* ¿Está sonando ya el aviso de esta fase? Sirve para que quien procesa
+     el fin de fase no dispare una segunda alarma encima de la programada. */
+  function alarmaEnCurso() {
+    var t = ahoraAudio();
+    return inmediatos.some(function (n) { return !n.mudo && n.ini <= t && n.fin > t; });
+  }
+
+  function hayProgramado() { return finProgramado > 0; }
+
+  /* ---------------- sonidos inmediatos ---------------- */
+
   function senal(cual) {
     var lista = window.SENALES[cual];
     if (!lista) return;
@@ -120,78 +261,63 @@ window.Avisos = (function () {
     if (!audio && !desbloquear()) return;
     try {
       if (audio.state === "suspended") audio.resume();
-      var ahora = audio.currentTime + 0.01;
-      lista.forEach(function (g) { golpe(g, ahora, v); });
+      var t = ahoraAudio() + 0.01;
+      lista.forEach(function (g) { golpe(g, t, v, inmediatos); });
     } catch (err) { /* sin audio quedan la voz, la vibración y el aviso */ }
   }
 
-  /* LA ALARMA: el sonido elegido, repetido las veces configuradas.
-     Se programa entero de una vez contra el reloj del audio, así que
-     ni la pestaña de fondo ni un navegador ocupado lo descuadran.
-     Devuelve cuántos segundos va a durar. */
   function alarma(veces) {
     if (!audio && !desbloquear()) return 0;
     try {
       if (audio.state === "suspended") audio.resume();
-      return programarAlarma(audio.currentTime + 0.02, veces);
+      return programarAlarma(ahoraAudio() + 0.02, veces, inmediatos);
     } catch (err) { return 0; }
-  }
-
-  function programarAlarma(base, veces) {
-    var v = volumen();
-    if (!v) return 0;
-    var s = sonidoActual();
-    var n = Math.max(1, Math.min(10, veces || Guardado.prefs().repeticiones));
-    for (var i = 0; i < n; i++) {
-      var cuando = base + i * (s.dur + 0.25);
-      s.golpes.forEach(function (g) { golpe(g, cuando, v); });
-    }
-    return n * (s.dur + 0.25);
   }
 
   /* La secuencia COMPLETA, tal cual la vas a oír al final de una fase:
      la cuenta atrás y detrás la alarma. Es lo que suena al «Probar», y
-     por eso probar sirve de algo: si te convence esto, te vas a enterar.
-     Devuelve los segundos que dura. */
+     por eso probar sirve de algo. Devuelve los segundos que dura. */
   function probar() {
     if (!desbloquear()) return 0;
+    silenciar();
     var segundos = Guardado.prefs().cuentaAtrasSeg;
-    var v = volumen();
-    var base = audio.currentTime + 0.05;
+    var base = ahoraAudio() + 0.05 + segundos;
     try {
       if (audio.state === "suspended") audio.resume();
-      for (var i = segundos; i >= 1; i--) {
-        var lista = window.SENALES[i === 1 ? "cuentaAtrasFinal" : "cuentaAtras"];
-        var cuando = base + (segundos - i);
-        if (v) lista.forEach(function (g) { golpe(g, cuando, v); });
-      }
-      /* La alarma entra justo donde entraría de verdad: al llegar a cero. */
-      return programarAlarma(base + segundos) + segundos;
+      programarCuentaAtras(base, inmediatos);
+      return programarAlarma(base, null, inmediatos) + segundos;
     } catch (err) { return 0; }
   }
 
-  /* Callar TODO lo que esté sonando. Es lo que hace tocar la pantalla. */
+  /* Callar lo que suena AHORA. No toca lo programado para más tarde:
+     tocar la pantalla a mitad del pomodoro no puede cancelar el aviso
+     del final. */
   function silenciar() {
-    sonando.slice().forEach(function (o) {
-      try { o.stop(); } catch (err) {}
-    });
-    sonando.length = 0;
+    inmediatos.slice().forEach(parar);
+    inmediatos = [];
     Voz.callar();
   }
 
-  function haySonido() { return sonando.length > 0; }
+  function haySonido() {
+    var t = ahoraAudio();
+    return inmediatos.some(function (n) { return !n.mudo && n.ini <= t && n.fin > t; });
+  }
 
   /* ---------------- tic-tac ---------------- */
 
   /* Programador con adelanto: cada 200 ms se miran los tics que caen en
      el próximo medio segundo y se programan con hora exacta de audio.
-     Es la forma estándar de que un metrónomo web no cojee. */
+     Es la forma estándar de que un metrónomo web no cojee.
+
+     Tiene un efecto secundario útil: una pestaña que suena cuenta como
+     «audible» para el navegador, y las pestañas audibles quedan exentas
+     de la limitación de temporizadores. */
   function programarTics() {
     if (!audio) return;
-    while (proximoTic < audio.currentTime + ADELANTO) {
+    while (proximoTic < ahoraAudio() + ADELANTO) {
       var lista = window.SENALES[cuentaTic % 2 ? "tac" : "tic"];
       var v = volumen();
-      if (v) lista.forEach(function (g) { golpe(g, proximoTic, v); });
+      if (v) lista.forEach(function (g) { golpe(g, proximoTic, v, inmediatos); });
       proximoTic += 1;
       cuentaTic++;
     }
@@ -201,7 +327,7 @@ window.Avisos = (function () {
     if (!Guardado.prefs().tictac) return;
     if (relojTic) return;
     if (!audio && !desbloquear()) return;
-    proximoTic = audio.currentTime + 0.2;
+    proximoTic = ahoraAudio() + 0.2;
     cuentaTic = 0;
     programarTics();
     relojTic = setInterval(programarTics, 200);
@@ -236,8 +362,8 @@ window.Avisos = (function () {
   }
 
   /* Solo se puede pedir desde un gesto del usuario; por eso vive detrás
-     de un botón en Ajustes y no se pide al cargar la app. Pedirlo de
-     golpe al entrar es la forma más rápida de que te digan que no. */
+     de un botón y no se pide al cargar la app. Pedirlo de golpe al entrar
+     es la forma más rápida de que te digan que no. */
   function pedirPermiso() {
     if (typeof Notification === "undefined") return Promise.resolve("no-soportado");
     try {
@@ -248,19 +374,40 @@ window.Avisos = (function () {
     }
   }
 
+  /* `requireInteraction` es lo que la convierte en un aviso de verdad:
+     se queda en pantalla hasta que la cierras, en vez de desaparecer a
+     los cinco segundos mientras miras otra cosa.
+
+     Se intenta primero por el service worker: en Android es la única
+     forma que funciona, y además admite que siga ahí con la pestaña
+     cerrada. Si no hay, se usa la notificación normal. */
   function notificar(titulo, cuerpo) {
     if (typeof Notification === "undefined") return;
     if (Notification.permission !== "granted") return;
+    var opciones = {
+      body: cuerpo,
+      icon: "assets/iconos/icono-192.png",
+      badge: "assets/iconos/icono-192.png",
+      /* Misma etiqueta = la notificación nueva reemplaza a la anterior.
+         Sin esto se acumulan diez avisos de pomodoros viejos. */
+      tag: "kairos-fase",
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [300, 120, 300]
+    };
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg && reg.showNotification) reg.showNotification(titulo, opciones);
+        else sencilla(titulo, opciones);
+      }).catch(function () { sencilla(titulo, opciones); });
+      return;
+    }
+    sencilla(titulo, opciones);
+  }
+
+  function sencilla(titulo, opciones) {
     try {
-      var n = new Notification(titulo, {
-        body: cuerpo,
-        icon: "assets/iconos/icono-192.png",
-        badge: "assets/iconos/icono-192.png",
-        /* Misma etiqueta = la notificación nueva reemplaza a la anterior.
-           Sin esto se acumulan diez avisos de pomodoros viejos. */
-        tag: "kairos-fase",
-        renotify: true
-      });
+      var n = new Notification(titulo, opciones);
       n.onclick = function () { try { window.focus(); n.close(); } catch (err) {} };
     } catch (err) { /* algunos navegadores exigen service worker: se ignora */ }
   }
@@ -297,20 +444,22 @@ window.Avisos = (function () {
   /* ---------------- fachada ---------------- */
 
   /* Un solo punto de entrada para «avisa de esto», por los cuatro
-     canales a la vez. Ninguna pantalla tiene que acordarse de llamarlos
-     por separado, y si el navegador bloquea uno quedan los otros. */
+     canales a la vez. Si el aviso ya venía programado y está sonando,
+     no se dispara otra alarma encima: sería la misma dos veces. */
   function anunciar(cual, titulo, cuerpo, frase) {
-    silenciar();
-    if (cual === "finEnfoque" || cual === "finDescanso") alarma();
-    else senal(cual);
+    var esFin = (cual === "finEnfoque" || cual === "finDescanso");
+    if (esFin) {
+      if (!alarmaEnCurso()) alarma();
+    } else {
+      senal(cual);
+    }
     vibrar(cual);
     if (frase) Voz.decir(frase);
     if (document.visibilityState !== "visible" && titulo) notificar(titulo, cuerpo);
   }
 
-  /* Escuchar en toda la página: cualquier toque calla la alarma. Se usa
-     `pointerdown` y `keydown` en captura para que también valga cuando
-     el toque cae sobre un botón. */
+  /* Cualquier toque calla la alarma. En captura, para que valga también
+     cuando el toque cae sobre un botón. */
   ["pointerdown", "keydown"].forEach(function (ev) {
     document.addEventListener(ev, function () {
       if (haySonido()) silenciar();
@@ -319,6 +468,10 @@ window.Avisos = (function () {
 
   return {
     desbloquear: desbloquear,
+    programarFinal: programarFinal,
+    cancelarProgramado: cancelarProgramado,
+    hayProgramado: hayProgramado,
+    alarmaEnCurso: alarmaEnCurso,
     alarma: alarma,
     probar: probar,
     senal: senal,

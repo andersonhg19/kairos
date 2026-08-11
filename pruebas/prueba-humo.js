@@ -65,6 +65,9 @@ window.speechSynthesis = {
 window.SpeechSynthesisUtterance = function (t) { this.text = t; };
 window.navigator.vibrate = () => true;
 window.scrollTo = () => {};
+/* jsdom no dibuja: sin este tope, el icono de alarma de la pestaña
+   ensucia la salida con un «not implemented» por cada aviso. */
+window.HTMLCanvasElement.prototype.getContext = () => null;
 let confirmaciones = 0;
 let respuestaConfirm = true;
 window.confirm = () => { confirmaciones++; return respuestaConfirm; };

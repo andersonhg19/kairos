@@ -351,6 +351,15 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .interrupciones .fila-doble { margin-bottom: var(--e2); }
 
+/* La tarjeta que ofrece activar las notificaciones. Lleva borde de aviso
+   porque resuelve el problema más grave que puede tener la app: que
+   termine el pomodoro y no te enteres. */
+.aviso-permiso {
+  border-color: var(--alerta);
+  border-left: 4px solid var(--alerta);
+}
+.aviso-permiso .btn-grande { margin-top: var(--e3); }
+
 .apunte { display: flex; gap: var(--e2); align-items: stretch; }
 .apunte .campo { flex: 1; min-width: 0; }
 .apunte .btn-ajuste { flex: none; }

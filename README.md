@@ -45,8 +45,16 @@ Todo esto está también dentro de la app, en la pestaña **Guía**.
   título de la pestaña, para verlo sin cambiar de ventana.
 - **Te avisa de verdad.** Es lo más importante de la app: el método solo funciona
   si te olvidas del reloj, y eso exige confiar en el aviso.
-  - Alarma que **se repite** (1 a 10 veces), con **volumen** y **cuatro sonidos** a
-    elegir: campana, timbre, marimba o pitido. Se calla en cuanto tocas la pantalla.
+  - **El aviso se encola en el reloj del audio en cuanto arranca la fase.** El
+    navegador limita los temporizadores de una pestaña oculta a uno por minuto
+    pasados 5 minutos; un aviso que dependa de JavaScript no llega. Éste sí.
+  - Alarma que **se repite** (o insiste hasta que la calles), con **volumen** y
+    **cinco sonidos**. El primero, **Sirena**, está en la banda de 2000–4000 Hz
+    —donde el oído es más sensible— para oírse por encima de un vídeo o de música.
+    Se calla en cuanto tocas la pantalla.
+  - **La pestaña también avisa**: el título pasa a «⏰ ¡TERMINÓ EL POMODORO!» y el
+    icono se pone rojo, así que se ve desde otra pestaña sin oír nada.
+  - **Notificación del sistema** que se queda en pantalla hasta que la cierras.
   - **Voz**: «Pomodoro terminado. Van 3 hoy. Descanso corto de 5 minutos.»
   - **Cuenta atrás** al estilo de los temporizadores de intervalos: un pitido por
     segundo en los últimos segundos (0 a 10, por defecto 5), y el último más agudo

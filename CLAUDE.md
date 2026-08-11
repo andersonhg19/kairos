@@ -101,6 +101,25 @@ El **tic-tac** se programa contra el reloj del `AudioContext` con medio segundo 
 adelanto, no con `setInterval`: en una pestaña de fondo un `setInterval` se
 ralentiza a uno por segundo y el tic-tac cojearía.
 
+**La lección grande, en la v3: el navegador congela la pestaña.**
+Chrome limita los temporizadores de una pestaña oculta a uno por segundo, y **a
+uno por minuto pasados 5 minutos**. Durante un pomodoro entero en segundo plano
+el latido casi no corre: la cuenta atrás no llegaba a sonar y la alarma salía
+hasta un minuto tarde. Por eso **el aviso entero se programa por adelantado en el
+reloj del `AudioContext`** en cuanto arranca la fase (`Avisos.programarFinal`).
+Ese reloj es el del hardware de audio y no lo toca la limitación de JavaScript.
+
+Para enterarse de que sonó sin depender tampoco de un temporizador, se encola un
+`ConstantSourceNode` mudo que termina en ese mismo instante: su `onended` es un
+evento de audio, no un `setTimeout`. Y hay que **reprogramar** cada vez que el
+final se mueve (pausa, +5 min, saltar) o cambian los ajustes de sonido: lo
+encolado lleva dentro la hora vieja. De eso se encarga `reprogramarAviso()`,
+llamado desde `guardarPrefs()` y desde `procesar()`.
+
+Consecuencia sutil: `silenciar()` solo puede callar lo que suena AHORA
+(`inmediatos`), nunca lo programado (`futuros`). Si no, tocar la pantalla a
+mitad del pomodoro cancelaría el aviso del final.
+
 **La misma lección, otra vez, en la v2.** La cuenta atrás «funcionaba»: sonaban
 sus tres avisos, y la prueba que los contaba pasaba. Pero duraban **100 ms con
 amplitud 0,19**, senoidal: un chasquido. Anderson oyó «un pitido en el último

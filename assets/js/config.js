@@ -9,7 +9,7 @@
    copia vieja. Lo comprueba `validar-datos.js` y el workflow.
    ============================================================ */
 
-window.VERSION_APP = "3";
+window.VERSION_APP = "4";
 
 window.APP = {
   nombre: "Kairós",
@@ -39,9 +39,13 @@ window.POR_DEFECTO = {
      REPITE y además habla: si te pierdes el sonido, la voz te dice qué
      pasó. Tocar la pantalla lo calla. */
   sonido: true,
-  sonidoClave: "campana",
+  /* La sirena por defecto y no la campana: 2000–4000 Hz es la banda que
+     atraviesa el ruido de fondo, y una campana de 880 Hz compite con las
+     voces de un vídeo y pierde. */
+  sonidoClave: "sirena",
   volumen: 85,         /* porcentaje */
   repeticiones: 3,     /* veces que suena la alarma */
+  insistente: false,   /* sonar hasta que la calles (tope: 2 minutos) */
   cuentaAtrasSeg: 5,   /* pitidos, uno por segundo, antes del final. 0 = apagada */
   tictac: false,       /* tic-tac durante el enfoque (ver nota abajo) */
   voz: true,
@@ -86,6 +90,20 @@ window.CONTROLES_TIEMPO = ["enfoque", "corto", "largo", "cadaCuantos", "metaDiar
      onda forma de onda
    ============================================================ */
 window.SONIDOS = [
+  {
+    /* El único pensado para oírse POR ENCIMA de otra cosa. El oído humano
+       es más sensible entre 2000 y 4000 Hz, y ahí es donde un aviso se
+       separa de las voces y la música; además barre de frecuencia, que es
+       lo que distingue una alarma de una nota y lo que la hace urgente. */
+    clave: "sirena", nombre: "Sirena", detalle: "La que atraviesa el ruido",
+    dur: 2.1,
+    golpes: [
+      { f: 1900, f2: 3200, t: 0,    d: 0.45, g: 1, onda: "square" },
+      { f: 3200, f2: 1900, t: 0.5,  d: 0.45, g: 1, onda: "square" },
+      { f: 1900, f2: 3200, t: 1.0,  d: 0.45, g: 1, onda: "square" },
+      { f: 3200, f2: 1900, t: 1.5,  d: 0.55, g: 1, onda: "square" }
+    ]
+  },
   {
     clave: "campana", nombre: "Campana", detalle: "Grave y con cola larga",
     dur: 1.8,
@@ -141,8 +159,11 @@ window.SENALES = {
   arranque:    [{ f: 880,  t: 0, d: 0.18, g: 0.7, onda: "sine" }],
   finDescanso: [{ f: 880,  t: 0, d: 0.22, g: 0.9, onda: "sine" },
                 { f: 587,  t: 0.2, d: 0.3, g: 0.9, onda: "sine" }],
-  cuentaAtras:      [{ f: 880,  t: 0, d: 0.18, g: 1, onda: "triangle" }],
-  cuentaAtrasFinal: [{ f: 1320, t: 0, d: 0.30, g: 1, onda: "triangle" }],
+  /* Subidos a la banda de 1600–2400 Hz: es donde el oído es más sensible
+     y donde el pitido se separa de una voz o de una canción de fondo.
+     A 880 Hz competía con el vídeo y perdía. */
+  cuentaAtras:      [{ f: 1600, t: 0, d: 0.18, g: 1, onda: "triangle" }],
+  cuentaAtrasFinal: [{ f: 2400, t: 0, d: 0.32, g: 1, onda: "triangle" }],
   tic:         [{ f: 1200, t: 0, d: 0.012, g: 0.07, onda: "square" }],
   tac:         [{ f: 900,  t: 0, d: 0.012, g: 0.05, onda: "square" }]
 };
@@ -228,9 +249,11 @@ window.GUIA = [
       "También puedes activar el TIC-TAC durante el pomodoro. Suena raro al principio, pero es parte del invento: el temporizador de cocina de Cirillo hacía tic-tac, y él mismo cuenta que «el tic-tac se vuelve un sonido tranquilizador: está sonando, estoy trabajando, y todo va bien». Al rato dejas de oírlo."
     ],
     lista: [
-      "Si trabajas con auriculares o con música, sube el volumen del aviso y las repeticiones en Ajustes.",
-      "Si trabajas en un sitio compartido, apaga el sonido y deja la vibración y las notificaciones.",
-      "Prueba el aviso desde Ajustes antes de fiarte de él. El navegador no deja sonar a una página con la que nadie ha interactuado todavía."
+      "Si trabajas con vídeos, música o auriculares, usa el sonido SIRENA: está en la banda de 2000 a 4000 Hz, que es donde el oído es más sensible y donde un aviso se separa de las voces. Una campana grave compite con el vídeo y pierde.",
+      "ACTIVA LAS NOTIFICACIONES. Es el único aviso que se dibuja encima de lo que estés mirando, y se queda ahí hasta que lo cierras.",
+      "Si te vas de la silla, activa «insistir hasta que la calle»: sonará hasta dos minutos o hasta que toques la pantalla.",
+      "Prueba el aviso desde Ajustes antes de fiarte de él. El navegador no deja sonar a una página con la que nadie ha interactuado todavía.",
+      "Lo que NO se puede: bajarle el volumen a un vídeo de otra pestaña. Ningún navegador lo permite, y es a propósito."
     ]
   },
   {

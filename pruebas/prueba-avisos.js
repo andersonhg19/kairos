@@ -15,10 +15,18 @@
    Uso:  node pruebas/prueba-avisos.js
    ============================================================ */
 
+const fs = require("fs");
+const path = require("path");
 const { chromium } = require("playwright");
-const { servir, marcador } = require("./ayuda");
+const { servir, marcador, RAIZ } = require("./ayuda");
 
 const M = marcador("prueba de avisos");
+
+/* La lista de sonidos se lee de config.js, no se copia aquí: así añadir
+   un sonido nuevo lo mete solo en la prueba. */
+const ventana = {};
+new Function("window", fs.readFileSync(path.join(RAIZ, "assets/js/config.js"), "utf8"))(ventana);
+const window_SONIDOS = ventana.SONIDOS.map(s => s.clave);
 
 /* Espía del Web Audio. Anota toda nota programada. */
 const ESPIA = () => {
@@ -31,9 +39,18 @@ const ESPIA = () => {
       const o = crear();
       const start = o.start.bind(o);
       const stop = o.stop.bind(o);
-      const nota = { f: 0, onda: "", inicio: 0, fin: 0, cortada: false };
+      const nota = { f: 0, f2: 0, onda: "", inicio: 0, fin: 0, cortada: false };
+      /* La frecuencia se PROGRAMA con setValueAtTime, así que leer
+         `frequency.value` al arrancar devuelve el valor por defecto (440)
+         y no el que va a sonar. Hay que espiar la programación. */
+      const ponerF = o.frequency.setValueAtTime.bind(o.frequency);
+      o.frequency.setValueAtTime = function (v, t) { nota.f = Math.round(v); return ponerF(v, t); };
+      const rampaF = o.frequency.linearRampToValueAtTime.bind(o.frequency);
+      o.frequency.linearRampToValueAtTime = function (v, t) {
+        nota.f2 = Math.round(v); return rampaF(v, t);
+      };
       o.start = function (t) {
-        nota.f = Math.round(o.frequency.value);
+        if (!nota.f) nota.f = Math.round(o.frequency.value);
         nota.onda = o.type;
         nota.inicio = (t === undefined ? ctx.currentTime : t);
         window.__audio.notas.push(nota);
@@ -165,7 +182,7 @@ const RELOJ = () => {
      ============================================================ */
   {
     const firmas = {};
-    for (const s of ["campana", "timbre", "marimba", "pitido"]) {
+    for (const s of window_SONIDOS) {
       const { contexto, pagina } = await abrir({ sonidoClave: s, repeticiones: 1 });
       await pagina.click('[data-accion="empezar"]');
       await limpiar(pagina);
@@ -177,7 +194,8 @@ const RELOJ = () => {
       await contexto.close();
     }
     const distintas = new Set(Object.values(firmas));
-    M.igual(distintas.size, 4, "hay sonidos que en realidad suenan igual");
+    M.igual(distintas.size, window_SONIDOS.length,
+      "hay sonidos que en realidad suenan igual");
   }
 
   /* ============================================================
@@ -365,7 +383,7 @@ const RELOJ = () => {
     /* Probar tiene que sonar EXACTAMENTE como el final de un pomodoro:
        los 5 s de cuenta atrás y detrás la alarma. Si probara solo la
        alarma, la prueba engañaría justo en lo que se quiere comprobar. */
-    M.comprobar(prueba.frecuencias.filter(f => f === 880).length >= 4,
+    M.comprobar(prueba.frecuencias.filter(f => f === 1600).length >= 4,
       "al probar debería sonar también la cuenta atrás, no solo la alarma");
     M.comprobar(prueba.duracion >= 5 + 4,
       "probar dura " + prueba.duracion.toFixed(2) + " s: tiene que cubrir la cuenta " +
@@ -388,6 +406,114 @@ const RELOJ = () => {
     const r = await resumen(pagina);
     M.comprobar(r.total > 0, "elegir un sonido debería dejarte oírlo");
     M.comprobar(r.frecuencias.every(f => f === 1000), "y debería sonar el que elegiste");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     11. EL AVISO QUEDA ENCOLADO POR ADELANTADO
+
+     Ésta es la prueba que justifica todo el rediseño. El navegador
+     limita los temporizadores de una pestaña oculta a uno por minuto
+     pasados 5 minutos, así que un aviso que dependa del latido de
+     JavaScript no llega. Aquí se comprueba que, nada más arrancar la
+     fase, el sonido entero ya está programado en el reloj del audio
+     para el instante exacto del final: a partir de ahí da igual lo
+     que le pase a JavaScript.
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtrasSeg: 5,
+                                               repeticiones: 2, sonidoClave: "pitido" });
+    await limpiar(pagina);
+    await pagina.click('[data-accion="empezar"]');
+    await pagina.waitForTimeout(200);
+
+    const datos = await pagina.evaluate(() => ({
+      ahora: window.__ctx.currentTime,
+      notas: window.__audio.notas.map(n => ({ f: n.f, ini: n.inicio }))
+    }));
+    const fin = datos.ahora + 300;      /* 5 minutos */
+
+    M.comprobar(datos.notas.length >= 5 + 3 * 2,
+      "al empezar debería quedar programado todo el aviso; hay " + datos.notas.length + " notas");
+
+    const cuenta = datos.notas.filter(n => n.f === 1600 || n.f === 2400);
+    M.igual(cuenta.length, 5, "los 5 pitidos de la cuenta atrás tienen que quedar encolados");
+    cuenta.forEach(n => {
+      const antesDelFin = fin - n.ini;
+      M.comprobar(antesDelFin > 0.5 && antesDelFin < 5.5,
+        "un pitido quedó programado a " + antesDelFin.toFixed(1) + " s del final, fuera de sitio");
+    });
+
+    const alarma = datos.notas.filter(n => n.f === 1000);
+    M.comprobar(alarma.length > 0, "la alarma no quedó programada");
+    M.comprobar(Math.abs(Math.min(...alarma.map(n => n.ini)) - fin) < 1,
+      "la alarma no está encolada para el instante del final");
+
+    /* Y tocar la pantalla a mitad del pomodoro NO puede cancelarla:
+       silenciar es para lo que suena ahora, no para lo que viene. */
+    await pagina.mouse.click(195, 700);
+    await pagina.waitForTimeout(100);
+    M.comprobar(await pagina.evaluate(() => window.Avisos.hayProgramado()),
+      "tocar la pantalla a mitad del pomodoro canceló el aviso del final");
+    await contexto.close();
+  }
+
+  /* Pausar, alargar, cambiar el sonido y anular tienen que rehacerlo:
+     el aviso encolado lleva dentro la hora vieja y los ajustes viejos. */
+  {
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtrasSeg: 0,
+                                               repeticiones: 1, sonidoClave: "pitido" });
+    await pagina.click('[data-accion="empezar"]');
+    const cuando = () => pagina.evaluate(() =>
+      Math.min.apply(null, window.__audio.notas.filter(n => n.f === 1000).map(n => n.inicio)));
+
+    const antes = await cuando();       /* lo encolado al arrancar */
+    await limpiar(pagina);              /* y ahora solo lo que se reprograme */
+
+    await pagina.click('[data-accion="mas"]');          /* +5 min */
+    await pagina.waitForTimeout(120);
+    const despues = await cuando();
+    M.comprobar(despues - antes > 250,
+      "alargar la fase no movió el aviso encolado (se movió " +
+      (despues - antes).toFixed(0) + " s, deberían ser ~300)");
+
+    await pagina.click('[data-accion="pausa"]');
+    await pagina.waitForTimeout(120);
+    M.comprobar(!(await pagina.evaluate(() => window.Avisos.hayProgramado())),
+      "en pausa no puede quedar un aviso encolado: sonaría con el reloj parado");
+
+    await pagina.click('[data-accion="pausa"]');
+    await pagina.waitForTimeout(120);
+    M.comprobar(await pagina.evaluate(() => window.Avisos.hayProgramado()),
+      "al reanudar hay que volver a encolar el aviso");
+
+    await pagina.click('[data-accion="anular"]');
+    await pagina.waitForTimeout(120);
+    M.comprobar(!(await pagina.evaluate(() => window.Avisos.hayProgramado())),
+      "anular el pomodoro tiene que cancelar su aviso");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     12. La sirena está donde el oído la oye
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ sonidoClave: "sirena", repeticiones: 1, cuentaAtrasSeg: 0 });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);
+    await pagina.waitForTimeout(200);
+    const notas = await pagina.evaluate(() =>
+      window.__audio.notas.map(n => ({ f: n.f, f2: n.f2 })));
+    M.comprobar(notas.length > 0, "la sirena no suena");
+    /* 2000–4000 Hz es la banda en la que el oído es más sensible y donde
+       un aviso se separa de las voces de un vídeo. */
+    M.comprobar(notas.every(n => n.f >= 1500 && n.f <= 4000),
+      "la sirena tiene que vivir en la banda audible de verdad: " +
+      notas.map(n => n.f).join(", "));
+    M.comprobar(notas.every(n => n.f2 && n.f2 !== n.f),
+      "cada golpe de la sirena tiene que BARRER de frecuencia; sin barrido " +
+      "es una nota, y una nota se confunde con el vídeo");
     await contexto.close();
   }
 

@@ -29,6 +29,9 @@
   var latido = null;
   var ultimoSegundo = -1;             /* para no repetir el aviso de cuenta atrás */
   var diasRegistro = 7;               /* cuántos días muestra el gráfico */
+  var avisoProgramadoPara = 0;        /* fin de fase para el que ya hay aviso encolado */
+  var tituloAlerta = "";              /* título de alarma en la pestaña, si lo hay */
+  var parpadeo = null;
 
   /* ============================================================
      UTILIDADES
@@ -162,6 +165,7 @@
     var est = Motor.estado(ahora);
     if (est.enMarcha) Avisos.pedirBloqueo(); else Avisos.soltarBloqueo();
     ajustarTicTac();
+    sincronizarAviso();
     Guardado.guardarSesion(Motor.serializar());
 
     /* Al cambiar de fase la pantalla cambia entera. Si te habías
@@ -182,6 +186,7 @@
       Tareas.apuntarPomodoro(ev.tareaId, ev.internas, ev.externas);
       pendiente = { segundos: segundos, en: ev.en, tareaId: ev.tareaId };
       var hechos = Guardado.dia().pomodoros;
+      alertarPestana("⏰ ¡TERMINÓ EL POMODORO!");
       Avisos.anunciar("finEnfoque",
         "Pomodoro terminado",
         "Tómate el " + nombreFase(ev.proxima).toLowerCase() + ".",
@@ -192,6 +197,7 @@
         (ev.proxima === "largo" ? prefs.largo : prefs.corto) + " minutos.");
       decir("Pomodoro terminado. " + nombreFase(ev.proxima) + ".");
     } else {
+      alertarPestana("⏰ ¡SE ACABÓ EL DESCANSO!");
       Avisos.anunciar("finDescanso",
         "Descanso terminado", "A por el siguiente pomodoro.",
         "Se acabó el descanso. A por el siguiente pomodoro.");
@@ -257,6 +263,9 @@
   }
 
   function refrescarTitulo(ahora) {
+    /* Con la pestaña en alarma manda la alarma: el título es lo único de
+       la app que se ve desde otra pestaña, y ahí no interesa la cuenta. */
+    if (tituloAlerta) return;
     var est = Motor.estado(ahora);
     var base = window.APP.nombre;
     var t = base;
@@ -358,6 +367,21 @@
 
     /* Acciones */
     h += '<div class="acciones">' + botonesDe(est) + "</div>";
+
+    /* El aviso que de verdad te alcanza si estás en otra pestaña. Se pide
+       aquí y no al cargar la app porque el permiso solo se puede pedir
+       desde un gesto, y porque pedirlo nada más entrar es la forma más
+       rápida de que te digan que no. */
+    if (Avisos.permisoNotificaciones() === "default") {
+      h += '<div class="tarjeta aviso-permiso">' +
+             '<p class="etiqueta">¿No te enteras de cuándo termina?</p>' +
+             "<p>Las notificaciones son el único aviso que se dibuja <strong>encima " +
+             "de lo que estés mirando</strong> —un vídeo, otra pestaña, otro programa— " +
+             "y se queda ahí hasta que lo cierras.</p>" +
+             '<button class="btn-grande btn-principal" data-accion="notificaciones">' +
+             "Activar notificaciones</button>" +
+           "</div>";
+    }
 
     /* Interrupciones: solo tienen sentido dentro de un pomodoro */
     if (est.fase === "enfoque") {
@@ -714,6 +738,13 @@
     } else if (accion === "interna" || accion === "externa") {
       eventos = Motor.anotar(accion);
       Avisos.senal("arranque");   /* confirmación de que quedó anotado */
+    } else if (accion === "notificaciones") {
+      Avisos.pedirPermiso().then(function () {
+        Avisos.notificar("Kairós te avisará así",
+          "Cuando termine el pomodoro verás este aviso, estés donde estés.");
+        pintar();
+      });
+      return;
     }
 
     if (!eventos.length) return;
@@ -846,6 +877,7 @@
     document.getElementById("chkAutoEnfoque").checked = prefs.autoEnfoque;
     document.getElementById("chkSonido").checked = prefs.sonido;
     document.getElementById("chkVoz").checked = prefs.voz;
+    document.getElementById("chkInsistente").checked = prefs.insistente;
     document.getElementById("chkTicTac").checked = prefs.tictac;
     document.getElementById("chkVibrar").checked = prefs.vibrar;
     document.getElementById("chkPantalla").checked = prefs.pantalla;
@@ -891,6 +923,10 @@
     Guardado.guardarPrefs(prefs);
     Motor.configurar(prefs);
     aplicarVista();
+    /* El aviso ya está encolado en el reloj del audio con los ajustes
+       viejos: cambiar el sonido, el volumen o la cuenta atrás obliga a
+       rehacerlo, o no se notaría hasta el pomodoro siguiente. */
+    reprogramarAviso();
   }
 
   function aplicarVista() {
@@ -987,7 +1023,7 @@
       if (c.type !== "checkbox") return;
       var mapa = {
         chkAutoDescanso: "autoDescanso", chkAutoEnfoque: "autoEnfoque",
-        chkSonido: "sonido", chkVoz: "voz",
+        chkSonido: "sonido", chkVoz: "voz", chkInsistente: "insistente",
         chkTicTac: "tictac", chkVibrar: "vibrar", chkPantalla: "pantalla"
       };
       var k = mapa[c.id];
@@ -1003,6 +1039,88 @@
         else if (!c.checked) Avisos.soltarBloqueo();
       }
     });
+  }
+
+  /* ============================================================
+     EL AVISO, PROGRAMADO POR ADELANTADO
+
+     La razón está entera en la cabecera de avisos.js. En corto: el
+     navegador limita los temporizadores de una pestaña oculta a uno por
+     minuto, así que NO se puede confiar en el latido para disparar el
+     aviso. Se deja encolado en el reloj del audio en cuanto arranca la
+     fase, y se vuelve a programar cada vez que el final cambia de sitio
+     (pausa, +5 min, saltar, cambiar la duración...).
+     ============================================================ */
+  function sincronizarAviso() {
+    var est = Motor.estado(Date.now());
+    if (!est.enMarcha) {
+      if (avisoProgramadoPara) { Avisos.cancelarProgramado(); avisoProgramadoPara = 0; }
+      return;
+    }
+    if (est.finEn === avisoProgramadoPara) return;
+    /* Si el navegador todavía no deja sonar —al recargar la página nadie
+       ha tocado nada— se deja en cero para volver a intentarlo en cuanto
+       haya un gesto. Darlo por programado sin estarlo es peor que nada. */
+    avisoProgramadoPara = Avisos.programarFinal(est.restanteMs / 1000, latir)
+      ? est.finEn : 0;
+  }
+
+  function reprogramarAviso() {
+    avisoProgramadoPara = 0;
+    sincronizarAviso();
+  }
+
+  /* ============================================================
+     AVISO POR LA PESTAÑA
+
+     Cuando estás mirando otra cosa, el título y el icono de la pestaña
+     son lo único de la app que sigue a la vista. Cuestan nada y avisan
+     donde el sonido puede perderse.
+     ============================================================ */
+  var iconoNormal = null;
+
+  function ponerFavicon(alerta) {
+    var enlace = document.querySelector('link[rel="icon"]');
+    if (!enlace) return;
+    if (iconoNormal === null) iconoNormal = enlace.getAttribute("href");
+    if (!alerta) { enlace.setAttribute("href", iconoNormal); return; }
+    try {
+      var c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      var g = c.getContext("2d");
+      if (!g) return;
+      g.fillStyle = "#FF3B30";
+      g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#FFFFFF";
+      g.fillRect(27, 12, 10, 28);
+      g.fillRect(27, 46, 10, 10);
+      enlace.setAttribute("href", c.toDataURL("image/png"));
+    } catch (err) { /* sin canvas se queda el icono normal */ }
+  }
+
+  function alertarPestana(texto) {
+    tituloAlerta = texto;
+    ponerFavicon(true);
+    document.title = texto;
+    clearInterval(parpadeo);
+    /* Mientras suena la alarma la pestaña es «audible» y el navegador la
+       exime de la limitación, así que aquí el parpadeo sí corre. Cuando
+       deja de sonar se queda el título fijo, que es lo que de verdad se
+       ve desde otra pestaña. */
+    var alterno = false;
+    parpadeo = setInterval(function () {
+      alterno = !alterno;
+      document.title = alterno ? window.APP.nombre : texto;
+    }, 800);
+  }
+
+  function calmarPestana() {
+    if (!tituloAlerta) return;
+    tituloAlerta = "";
+    clearInterval(parpadeo);
+    parpadeo = null;
+    ponerFavicon(false);
+    refrescarTitulo(Date.now());
   }
 
   /* El tic-tac solo suena dentro del pomodoro: en el descanso estorba,
@@ -1164,6 +1282,7 @@
     var eventos = Motor.restaurar(Guardado.sesion(), Date.now());
     if (eventos.length) procesar(eventos, Date.now());
     else Guardado.guardarSesion(Motor.serializar());
+    sincronizarAviso();
 
     document.getElementById("versionApp").textContent =
       window.APP.nombre + " versión " + window.VERSION_APP;
@@ -1175,9 +1294,28 @@
 
     window.addEventListener("hashchange", enrutar);
     /* Al volver a la pestaña puede haber pasado media hora: un latido
-       inmediato pone el reloj al día sin esperar al siguiente intervalo. */
+       inmediato pone el reloj al día sin esperar al siguiente intervalo.
+       Y volver ES darse por enterado, así que se calla la alarma y se
+       deja de gritar en el título. */
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible") latir();
+      if (document.visibilityState !== "visible") return;
+      Avisos.silenciar();
+      calmarPestana();
+      latir();
+    });
+
+    /* Cualquier toque calma la pestaña; el primero, además, desbloquea el
+       audio y deja encolado el aviso que no se pudo programar al cargar. */
+    function primerToque() {
+      Avisos.desbloquear();
+      reprogramarAviso();
+      document.removeEventListener("pointerdown", primerToque, true);
+      document.removeEventListener("keydown", primerToque, true);
+    }
+    document.addEventListener("pointerdown", primerToque, true);
+    document.addEventListener("keydown", primerToque, true);
+    ["pointerdown", "keydown"].forEach(function (ev) {
+      document.addEventListener(ev, calmarPestana, true);
     });
 
     /* Acceso directo del sistema («Empezar un pomodoro» al mantener

@@ -14,7 +14,7 @@
    mano: se desincroniza y la prueba lo caza.
    ============================================================ */
 
-var VERSION = "kairos-v3";
+var VERSION = "kairos-v4";
 
 var ARCHIVOS = [
   "./",
