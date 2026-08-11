@@ -48,10 +48,12 @@ Todo esto está también dentro de la app, en la pestaña **Guía**.
   - **El aviso se encola en el reloj del audio en cuanto arranca la fase.** El
     navegador limita los temporizadores de una pestaña oculta a uno por minuto
     pasados 5 minutos; un aviso que dependa de JavaScript no llega. Éste sí.
-  - Alarma que **se repite** (o insiste hasta que la calles), con **volumen** y
-    **cinco sonidos**. El primero, **Sirena**, está en la banda de 2000–4000 Hz
-    —donde el oído es más sensible— para oírse por encima de un vídeo o de música.
-    Se calla en cuanto tocas la pantalla.
+  - **Cuenta atrás de 3 segundos y un toque de campana**: 4,7 s en total. El aviso
+    lo da la cuenta atrás; lo del final solo cierra. Se calla tocando la pantalla.
+  - Cinco sonidos, volumen, repeticiones y un modo **insistente** para quien lo
+    necesite. La **Sirena** (2000–4000 Hz, la banda que atraviesa el ruido) está
+    ahí para entornos ruidosos, pero **no** viene puesta: como sonido de cada día
+    es insoportable.
   - **La pestaña también avisa**: el título pasa a «⏰ ¡TERMINÓ EL POMODORO!» y el
     icono se pone rojo, así que se ve desde otra pestaña sin oír nada.
   - **Notificación del sistema** que se queda en pantalla hasta que la cierras.

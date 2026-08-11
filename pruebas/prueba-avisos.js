@@ -141,7 +141,12 @@ const RELOJ = () => {
   const resumen = pagina => pagina.evaluate(() => window.__resumen());
 
   /* ============================================================
-     1. La alarma se OYE: dura varios segundos, no medio
+     1. Al terminar el pomodoro SUENA, y suena lo justo
+
+     Se miden solo las notas que arrancan en el instante del final. Sin
+     ese filtro la prueba también contaba el aviso que queda ENCOLADO
+     para el descanso —a cinco minutos vista— y daba «duración: 300 s»,
+     pasando siempre y sin comprobar nada.
      ============================================================ */
   {
     const { contexto, pagina } = await abrir();
@@ -150,11 +155,25 @@ const RELOJ = () => {
     await avanzar(pagina, 26);
     await pagina.waitForTimeout(200);
 
-    const r = await resumen(pagina);
+    const r = await pagina.evaluate(() => {
+      const t = window.__ctx.currentTime;
+      const n = window.__audio.notas.filter(x => x.inicio <= t + 1);
+      return {
+        total: n.length,
+        duracion: n.length
+          ? Math.max.apply(null, n.map(x => x.fin || x.inicio)) -
+            Math.min.apply(null, n.map(x => x.inicio))
+          : 0
+      };
+    });
+
     M.comprobar(r.total > 0, "al terminar el pomodoro no sonó absolutamente nada");
-    M.comprobar(r.duracion >= 4,
-      "la alarma dura " + r.duracion.toFixed(2) + " s: con menos de 4 no se entera nadie " +
-      "que esté concentrado (es el error que tenía la primera versión)");
+    M.comprobar(r.duracion >= 1.2,
+      "el toque final dura " + r.duracion.toFixed(2) + " s: por debajo de 1,2 vuelve " +
+      "a ser el chasquido inaudible de la v1");
+    M.comprobar(r.duracion <= 3,
+      "el toque final dura " + r.duracion.toFixed(2) + " s: de fábrica tiene que cerrar, " +
+      "no alarmar (la v4 encadenaba 7 s de sirena y era insoportable)");
     await contexto.close();
   }
 
@@ -385,9 +404,9 @@ const RELOJ = () => {
        alarma, la prueba engañaría justo en lo que se quiere comprobar. */
     M.comprobar(prueba.frecuencias.filter(f => f === 1600).length >= 4,
       "al probar debería sonar también la cuenta atrás, no solo la alarma");
-    M.comprobar(prueba.duracion >= 5 + 4,
+    M.comprobar(prueba.duracion >= 5 + 1.5,
       "probar dura " + prueba.duracion.toFixed(2) + " s: tiene que cubrir la cuenta " +
-      "atrás (5 s) y la alarma entera");
+      "atrás (5 s) y el toque final entero");
     M.comprobar(/cuenta atrás/i.test(await pagina.textContent("#notaProbar")),
       "debería explicarse por escrito qué se está oyendo");
     M.igual(errores.length, 0, "errores en consola: " + errores.join(" | "));
@@ -514,6 +533,110 @@ const RELOJ = () => {
     M.comprobar(notas.every(n => n.f2 && n.f2 !== n.f),
       "cada golpe de la sirena tiene que BARRER de frecuencia; sin barrido " +
       "es una nota, y una nota se confunde con el vídeo");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     13. EL AVISO NO PUEDE «IRSE DE LA OLLA»
+
+     Con los ajustes de fábrica el aviso tiene que avisar y callarse. Es
+     tan error pasarse como quedarse corto: la v4 encadenaba una sirena
+     tres veces y Anderson la describió como «bastante fastidiosa». Un
+     aviso que molesta se acaba apagando, y una app que no avisa no sirve.
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir();          /* sin tocar ajustes */
+    await pagina.click("#btnAjustes");
+    await limpiar(pagina);
+    await pagina.click("#btnProbar");                    /* cuenta atrás + final */
+    await pagina.waitForTimeout(300);
+
+    const r = await resumen(pagina);
+    M.comprobar(r.duracion <= 8,
+      "de fábrica, el aviso entero dura " + r.duracion.toFixed(1) + " s; " +
+      "más de 8 deja de ser un aviso y pasa a ser un despertador");
+
+    /* Y el toque final, por su cuenta, tiene que ser breve */
+    const notas = await pagina.evaluate(() => window.__audio.notas.map(n => ({
+      f: n.f, ini: n.inicio, fin: n.fin
+    })));
+    const cuenta = notas.filter(n => n.f === 1600 || n.f === 2400);
+    const finalDeLaCuenta = Math.max.apply(null, cuenta.map(n => n.fin));
+    const toque = notas.filter(n => n.ini >= finalDeLaCuenta - 0.05);
+    const duraToque = Math.max.apply(null, toque.map(n => n.fin)) -
+                      Math.min.apply(null, toque.map(n => n.ini));
+    M.comprobar(duraToque <= 3,
+      "el toque final dura " + duraToque.toFixed(1) + " s; de fábrica tiene que " +
+      "cerrar, no insistir");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     14. TOCAR LA PANTALLA CALLA LA ALARMA PROGRAMADA
+
+     El bug que obligaba a pausar y reanudar. La alarma sale de la cola de
+     audio, y mientras el latido de JavaScript no la «adoptara» —cosa que
+     en segundo plano puede tardar hasta un minuto— `silenciar()` no la
+     encontraba y tocar la pantalla no hacía nada.
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ repeticiones: 8, cuentaAtrasSeg: 0,
+                                               sonidoClave: "pitido" });
+    await pagina.click('[data-accion="empezar"]');       /* desbloquea el audio */
+
+    /* Se encola un aviso para dentro de 0,2 s SIN que el latido lo procese.
+       El contador se pone a cero DESPUES: al reprogramar se cancela el
+       aviso que la app habia encolado al arrancar, y esos cortes son
+       legitimos pero no son los que se quieren medir. */
+    await pagina.evaluate(() => window.Avisos.programarFinal(0.2, function () {}));
+    await limpiar(pagina);
+    await pagina.waitForTimeout(500);
+
+    M.comprobar(await pagina.evaluate(() => window.Avisos.haySonido()),
+      "la alarma programada debería estar sonando y no se detecta como sonido");
+
+    await pagina.mouse.click(195, 400);
+    await pagina.waitForTimeout(150);
+    M.comprobar(!(await pagina.evaluate(() => window.Avisos.haySonido())),
+      "tocar la pantalla NO calló la alarma programada (había que pausar para callarla)");
+    M.comprobar((await resumen(pagina)).cortes > 0,
+      "no se cortó ni una nota: la alarma sigue en la cola de audio");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     15. REPROGRAMAR NO CORTA LA ALARMA QUE ACABA DE EMPEZAR
+
+     La otra cara de la misma carrera: si el latido procesaba el fin de
+     fase antes que el evento de audio, al encolar el aviso del descanso
+     se cancelaba «lo programado»... incluida la alarma que ya sonaba.
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ repeticiones: 8, cuentaAtrasSeg: 0,
+                                               sonidoClave: "pitido" });
+    await pagina.click('[data-accion="empezar"]');
+
+    await pagina.evaluate(() => window.Avisos.programarFinal(0.2, function () {}));
+    await limpiar(pagina);                              /* ver nota del caso 14 */
+    await pagina.waitForTimeout(500);                    /* ya está sonando */
+
+    /* Llega el latido y encola el aviso de la fase siguiente */
+    await pagina.evaluate(() => window.Avisos.programarFinal(300, function () {}));
+    await pagina.waitForTimeout(100);
+
+    /* Se mide que no se CORTÓ ninguna nota, no si suena en este instante:
+       entre toque y toque hay silencio y preguntar «¿suena ahora?» en el
+       hueco daría un fallo falso. `cortes` cuenta los stop() forzados. */
+    M.igual((await resumen(pagina)).cortes, 0,
+      "reprogramar la fase siguiente cortó notas de la alarma que ya sonaba");
+    M.comprobar(await pagina.evaluate(() => window.Avisos.hayProgramado()),
+      "y aun así tiene que quedar encolado el aviso de la fase nueva");
+
+    /* Y al final la alarma sigue viva: se puede callar tocando */
+    M.comprobar(await pagina.evaluate(() => {
+      window.Avisos.silenciar();
+      return window.__audio.cortes > 0;
+    }), "la alarma respetada tiene que poder callarse después");
     await contexto.close();
   }
 

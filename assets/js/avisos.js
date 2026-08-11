@@ -220,11 +220,6 @@ window.Avisos = (function () {
       o.start(ahoraAudio());
       o.stop(base);
       o.onended = function () {
-        /* Lo que ya está sonando deja de ser «futuro»: pasa a la lista de
-           lo inmediato para que tocar la pantalla lo calle, y para que
-           reprogramar la fase siguiente no lo corte a media alarma. */
-        inmediatos = inmediatos.concat(futuros);
-        futuros = [];
         var avisar = alDisparar;
         alDisparar = null;
         if (avisar) avisar();
@@ -235,8 +230,40 @@ window.Avisos = (function () {
     return true;
   }
 
+  /* ¿Esta nota está sonando en este instante? */
+  function suena(n) {
+    var t = ahoraAudio();
+    return !n.mudo && n.ini <= t && n.fin > t;
+  }
+
+  /* Cancelar lo programado NUNCA corta una nota que ya empezó.
+
+     Aquí estuvo el bug que obligaba a pausar para callar la alarma. Antes,
+     las notas ya sonando podían seguir contadas como «futuras» o como
+     «inmediatas» según quién llegara primero: el latido de JavaScript, que
+     va a 250 ms —o a uno por minuto en segundo plano—, o el evento del
+     reloj de audio. Con dos dueños posibles para la misma nota pasaban las
+     dos cosas malas: `silenciar()` no la encontraba y tocar la pantalla no
+     hacía nada, o al programar la fase siguiente se cortaba la alarma a
+     medias. Ahora la regla no depende de quién gane la carrera:
+
+       · lo que aún no ha empezado se anula,
+       · lo que ya empezó sigue sonando y pasa a `inmediatos`,
+         que es de donde `silenciar()` sí sabe sacarlo.                    */
   function cancelarProgramado() {
-    futuros.slice().forEach(parar);
+    var t = ahoraAudio();
+    /* Si el final de la fase ya pasó, el aviso está sonando: se respeta
+       ENTERO, repeticiones incluidas. Mirar nota a nota no basta —entre
+       toque y toque hay silencio, y ahí lo habría cortado igual. */
+    var avisoEnMarcha = finProgramado > 0 && t >= finProgramado - 0.05;
+    var siguen = [];
+    futuros.forEach(function (n) {
+      if (n.mudo) { parar(n); return; }
+      if (avisoEnMarcha && n.ini >= finProgramado - 0.01) { siguen.push(n); return; }
+      if (n.ini > t) { parar(n); return; }
+      siguen.push(n);
+    });
+    inmediatos = inmediatos.concat(siguen);
     futuros = [];
     finProgramado = 0;
     alDisparar = null;
@@ -245,8 +272,7 @@ window.Avisos = (function () {
   /* ¿Está sonando ya el aviso de esta fase? Sirve para que quien procesa
      el fin de fase no dispare una segunda alarma encima de la programada. */
   function alarmaEnCurso() {
-    var t = ahoraAudio();
-    return inmediatos.some(function (n) { return !n.mudo && n.ini <= t && n.fin > t; });
+    return inmediatos.some(suena) || futuros.some(suena);
   }
 
   function hayProgramado() { return finProgramado > 0; }
@@ -289,18 +315,34 @@ window.Avisos = (function () {
     } catch (err) { return 0; }
   }
 
-  /* Callar lo que suena AHORA. No toca lo programado para más tarde:
-     tocar la pantalla a mitad del pomodoro no puede cancelar el aviso
-     del final. */
+  /* Callar lo que suena AHORA, esté en la lista que esté.
+
+     La distinción que importa: tocar la pantalla a mitad del pomodoro no
+     puede cancelar el aviso del final, pero sí tiene que callar la alarma
+     que está sonando aunque todavía figure como programada. Por eso se
+     mira si la nota YA EMPEZÓ, no en qué lista vive. Y pasado el final de
+     la fase se calla la alarma entera, repeticiones incluidas: si no,
+     callarla dejaría el siguiente toque esperando su turno.             */
   function silenciar() {
+    var t = ahoraAudio();
     inmediatos.slice().forEach(parar);
     inmediatos = [];
+
+    if (futuros.length) {
+      var pasadoElFinal = finProgramado > 0 && t >= finProgramado - 0.05;
+      var quedan = [];
+      futuros.forEach(function (n) {
+        if (n.mudo) { quedan.push(n); return; }      /* el disparador sigue */
+        if (pasadoElFinal || suena(n)) parar(n);
+        else quedan.push(n);
+      });
+      futuros = quedan;
+    }
     Voz.callar();
   }
 
   function haySonido() {
-    var t = ahoraAudio();
-    return inmediatos.some(function (n) { return !n.mudo && n.ini <= t && n.fin > t; });
+    return inmediatos.some(suena) || futuros.some(suena);
   }
 
   /* ---------------- tic-tac ---------------- */

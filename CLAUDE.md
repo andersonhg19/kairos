@@ -116,9 +116,25 @@ final se mueve (pausa, +5 min, saltar) o cambian los ajustes de sonido: lo
 encolado lleva dentro la hora vieja. De eso se encarga `reprogramarAviso()`,
 llamado desde `guardarPrefs()` y desde `procesar()`.
 
-Consecuencia sutil: `silenciar()` solo puede callar lo que suena AHORA
-(`inmediatos`), nunca lo programado (`futuros`). Si no, tocar la pantalla a
-mitad del pomodoro cancelaría el aviso del final.
+**La carrera que salió de ahí (v5).** Programar por adelantado creó dos dueños
+para la misma nota: el latido de JavaScript y el evento del reloj de audio.
+Según quién llegara primero pasaba una de dos cosas, y las dos se vieron:
+`silenciar()` no encontraba la alarma —tocar la pantalla no hacía nada y había
+que **pausar** para callarla—, o al encolar el aviso del descanso se cortaba la
+alarma que acababa de empezar. La regla ahora no depende de quién gane:
+
+- **Lo que ya empezó no se cancela nunca**, solo se silencia.
+- **Silenciar mira si la nota ya empezó, no en qué lista vive.**
+- Pasado el final de la fase, el aviso se trata **entero** (sus repeticiones
+  incluidas): ni se corta al reprogramar, ni se queda a medias al callarlo.
+
+**Y la lección de producto, que costó dos versiones:** el trabajo de avisar lo
+hace la **cuenta atrás**; lo que suena al final solo tiene que *cerrar*. La v4
+encadenaba una sirena tres veces —7 segundos— y Anderson la describió como
+«bastante fastidiosa… se le va la olla». Pasarse tiene el mismo efecto que
+quedarse corto: un aviso que molesta se acaba apagando. De fábrica: 3 pitidos y
+una campana, **4,7 s en total**. `prueba-avisos.js` falla si baja de 1,2 s o si
+pasa de 3 s el toque final.
 
 **La misma lección, otra vez, en la v2.** La cuenta atrás «funcionaba»: sonaban
 sus tres avisos, y la prueba que los contaba pasaba. Pero duraban **100 ms con

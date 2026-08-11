@@ -468,8 +468,9 @@ igual(window.Guardado.prefs().volumen, 0, "y llega a cero sin pasarse");
 for (let i = 0; i < 20; i++) pulsar('[data-campo="volumen"][data-delta="1"]');
 igual(window.Guardado.prefs().volumen, 100, "y sube hasta 100 sin pasarse");
 
+const repeAntes = window.Guardado.prefs().repeticiones;
 pulsar('[data-campo="repeticiones"][data-delta="1"]');
-igual(window.Guardado.prefs().repeticiones, 4, "se pueden pedir más repeticiones");
+igual(window.Guardado.prefs().repeticiones, repeAntes + 1, "se pueden pedir más repeticiones");
 
 const chkTic = $("#chkTicTac");
 chkTic.checked = true;

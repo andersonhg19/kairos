@@ -9,7 +9,7 @@
    copia vieja. Lo comprueba `validar-datos.js` y el workflow.
    ============================================================ */
 
-window.VERSION_APP = "4";
+window.VERSION_APP = "5";
 
 window.APP = {
   nombre: "Kairós",
@@ -39,14 +39,15 @@ window.POR_DEFECTO = {
      REPITE y además habla: si te pierdes el sonido, la voz te dice qué
      pasó. Tocar la pantalla lo calla. */
   sonido: true,
-  /* La sirena por defecto y no la campana: 2000–4000 Hz es la banda que
-     atraviesa el ruido de fondo, y una campana de 880 Hz compite con las
-     voces de un vídeo y pierde. */
-  sonidoClave: "sirena",
+  /* El trabajo de avisar lo hace la CUENTA ATRÁS: tres pitidos claros que
+     te preparan. Lo que suena al final solo tiene que cerrar, no alarmar.
+     Una campana corta basta; la sirena repetida convertía la app en un
+     despertador y era peor que no avisar. */
+  sonidoClave: "campana",
   volumen: 85,         /* porcentaje */
-  repeticiones: 3,     /* veces que suena la alarma */
+  repeticiones: 1,     /* veces que suena el toque final */
   insistente: false,   /* sonar hasta que la calles (tope: 2 minutos) */
-  cuentaAtrasSeg: 5,   /* pitidos, uno por segundo, antes del final. 0 = apagada */
+  cuentaAtrasSeg: 3,   /* pitidos, uno por segundo, antes del final. 0 = apagada */
   tictac: false,       /* tic-tac durante el enfoque (ver nota abajo) */
   voz: true,
   vibrar: true,
@@ -91,20 +92,6 @@ window.CONTROLES_TIEMPO = ["enfoque", "corto", "largo", "cadaCuantos", "metaDiar
    ============================================================ */
 window.SONIDOS = [
   {
-    /* El único pensado para oírse POR ENCIMA de otra cosa. El oído humano
-       es más sensible entre 2000 y 4000 Hz, y ahí es donde un aviso se
-       separa de las voces y la música; además barre de frecuencia, que es
-       lo que distingue una alarma de una nota y lo que la hace urgente. */
-    clave: "sirena", nombre: "Sirena", detalle: "La que atraviesa el ruido",
-    dur: 2.1,
-    golpes: [
-      { f: 1900, f2: 3200, t: 0,    d: 0.45, g: 1, onda: "square" },
-      { f: 3200, f2: 1900, t: 0.5,  d: 0.45, g: 1, onda: "square" },
-      { f: 1900, f2: 3200, t: 1.0,  d: 0.45, g: 1, onda: "square" },
-      { f: 3200, f2: 1900, t: 1.5,  d: 0.55, g: 1, onda: "square" }
-    ]
-  },
-  {
     clave: "campana", nombre: "Campana", detalle: "Grave y con cola larga",
     dur: 1.8,
     golpes: [
@@ -143,6 +130,20 @@ window.SONIDOS = [
       { f: 1000, t: 0,    d: 0.13, g: 1, onda: "square" },
       { f: 1000, t: 0.22, d: 0.13, g: 1, onda: "square" },
       { f: 1000, t: 0.44, d: 0.22, g: 1, onda: "square" }
+    ]
+  },
+  {
+    /* Va la última y no es la de fábrica. Está en la banda que atraviesa el
+       ruido (el oído es más sensible entre 2000 y 4000 Hz) y barre de
+       frecuencia, que es lo que la vuelve urgente. Eso mismo la hace
+       molesta: como sonido normal del día es insoportable, y ponerla por
+       defecto fue un error. Se queda para quien trabaje con ruido de
+       verdad, en onda triangular y con la mitad de barridos que tenía. */
+    clave: "sirena", nombre: "Sirena", detalle: "Solo si hay mucho ruido · insistente",
+    dur: 1.2,
+    golpes: [
+      { f: 1600, f2: 2600, t: 0,    d: 0.45, g: 0.85, onda: "triangle" },
+      { f: 2600, f2: 1600, t: 0.55, d: 0.5,  g: 0.85, onda: "triangle" }
     ]
   }
 ];
