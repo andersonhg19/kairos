@@ -48,8 +48,10 @@ Todo esto está también dentro de la app, en la pestaña **Guía**.
   - Alarma que **se repite** (1 a 10 veces), con **volumen** y **cuatro sonidos** a
     elegir: campana, timbre, marimba o pitido. Se calla en cuanto tocas la pantalla.
   - **Voz**: «Pomodoro terminado. Van 3 hoy. Descanso corto de 5 minutos.»
-  - **Vibración**, **notificación** del sistema si estás en otra pestaña, y aviso
-    en los **últimos 3 segundos** de cada fase.
+  - **Cuenta atrás** al estilo de los temporizadores de intervalos: un pitido por
+    segundo en los últimos segundos (0 a 10, por defecto 5), y el último más agudo
+    para que se note que ya viene.
+  - **Vibración** y **notificación** del sistema si estás en otra pestaña.
   - **Tic-tac** opcional durante el pomodoro. Cirillo lo describía como «un sonido
     tranquilizador: está sonando, estoy trabajando, y todo va bien».
   - Botón **«Probar el aviso»**, para no descubrir a la mala que no se oía.

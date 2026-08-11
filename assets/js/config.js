@@ -9,7 +9,7 @@
    copia vieja. Lo comprueba `validar-datos.js` y el workflow.
    ============================================================ */
 
-window.VERSION_APP = "2";
+window.VERSION_APP = "3";
 
 window.APP = {
   nombre: "Kairós",
@@ -40,9 +40,9 @@ window.POR_DEFECTO = {
      pasó. Tocar la pantalla lo calla. */
   sonido: true,
   sonidoClave: "campana",
-  volumen: 70,         /* porcentaje */
+  volumen: 85,         /* porcentaje */
   repeticiones: 3,     /* veces que suena la alarma */
-  cuentaAtras: true,   /* tres avisos cortos antes de que termine la fase */
+  cuentaAtrasSeg: 5,   /* pitidos, uno por segundo, antes del final. 0 = apagada */
   tictac: false,       /* tic-tac durante el enfoque (ver nota abajo) */
   voz: true,
   vibrar: true,
@@ -59,8 +59,14 @@ window.LIMITES = {
   cadaCuantos:  { min: 2, max: 8,   paso: 1,  etiqueta: "Largo cada",     unidad: " pomodoros" },
   metaDiaria:   { min: 1, max: 24,  paso: 1,  etiqueta: "Meta del día",   unidad: " pomodoros" },
   volumen:      { min: 0, max: 100, paso: 10, etiqueta: "Volumen",        unidad: " %" },
-  repeticiones: { min: 1, max: 10,  paso: 1,  etiqueta: "Repetir el aviso", unidad: " veces" }
+  repeticiones: { min: 1, max: 10,  paso: 1,  etiqueta: "Repetir el aviso", unidad: " veces" },
+  /* Los temporizadores de intervalos avisan en los últimos 3 segundos; a
+     5 se oye venir con margen. En 0 se apaga. */
+  cuentaAtrasSeg: { min: 0, max: 10, paso: 1, etiqueta: "Cuenta atrás",   unidad: " s" }
 };
+
+/* Los controles del grupo de avisos, en este orden. */
+window.CONTROLES_SONIDO = ["volumen", "repeticiones", "cuentaAtrasSeg"];
 
 /* Los controles de duración que se pintan en Ajustes, en este orden.
    `volumen` y `repeticiones` viven en el grupo de avisos, no aquí. */
@@ -123,14 +129,22 @@ window.SONIDOS = [
   }
 ];
 
-/* Avisos cortos que no elige nadie: son señales, no alarmas. */
+/* Avisos cortos que no elige nadie: son señales, no alarmas.
+
+   La cuenta atrás es la que más ha cambiado. Era un tic de 80 ms a 1320 Hz
+   y sonaba a chasquido, no a cuenta atrás: Anderson solo oía «un pitido en
+   el último segundo». Ahora son pitidos de 180 ms con onda triangular
+   —tiene armónicos, así que se oye mucho más que una senoidal del mismo
+   pico, sobre todo en el altavoz de un portátil— y el último cambia de
+   tono, para que se note que ya viene. */
 window.SENALES = {
   arranque:    [{ f: 880,  t: 0, d: 0.18, g: 0.7, onda: "sine" }],
   finDescanso: [{ f: 880,  t: 0, d: 0.22, g: 0.9, onda: "sine" },
                 { f: 587,  t: 0.2, d: 0.3, g: 0.9, onda: "sine" }],
-  cuentaAtras: [{ f: 1320, t: 0, d: 0.08, g: 0.55, onda: "sine" }],
-  tic:         [{ f: 1200, t: 0, d: 0.012, g: 0.10, onda: "square" }],
-  tac:         [{ f: 900,  t: 0, d: 0.012, g: 0.08, onda: "square" }]
+  cuentaAtras:      [{ f: 880,  t: 0, d: 0.18, g: 1, onda: "triangle" }],
+  cuentaAtrasFinal: [{ f: 1320, t: 0, d: 0.30, g: 1, onda: "triangle" }],
+  tic:         [{ f: 1200, t: 0, d: 0.012, g: 0.07, onda: "square" }],
+  tac:         [{ f: 900,  t: 0, d: 0.012, g: 0.05, onda: "square" }]
 };
 
 /* El clásico es el de Cirillo. Los otros existen porque 25 minutos no le

@@ -140,10 +140,16 @@
      ============================================================ */
 
   function procesar(eventos, ahora) {
+    /* Al encadenar, la fase nueva arranca en el mismo instante en que
+       terminó la anterior. El pitido de arranque se montaría encima de la
+       alarma y solo conseguiría enturbiarla: si acaba de sonar la alarma,
+       ese arranque sobra. */
+    var acabaDeSonar = eventos.some(function (ev) { return ev.tipo === "faseTerminada"; });
+
     eventos.forEach(function (ev) {
       if (ev.tipo === "faseTerminada") alTerminarFase(ev);
       else if (ev.tipo === "faseIniciada" && ev.automatica) {
-        Avisos.senal("arranque");
+        if (!acabaDeSonar) Avisos.senal("arranque");
         decir("Empieza " + nombreFase(ev.fase).toLowerCase());
       } else if (ev.tipo === "caducado") {
         mostrarBanderin(
@@ -233,16 +239,21 @@
     refrescarTitulo(ahora);
   }
 
-  /* Aviso corto en los últimos segundos de la fase. Sirve para dos cosas:
-     te deja cerrar la frase que estabas escribiendo, y —lo importante—
-     te confirma que el sonido funciona sin esperar a que termine. */
+  /* Un pitido por segundo en los últimos segundos de la fase, como los
+     temporizadores de intervalos. Sirve para tres cosas: te deja cerrar
+     la frase que estabas escribiendo, te avisa sin mirar la pantalla, y
+     te confirma que el sonido funciona antes de que termine nada.
+
+     El último pitido cambia de tono. Sin eso son N pitidos iguales y no
+     se sabe cuál era el último. */
   function cuentaAtras(ahora) {
     var est = Motor.estado(ahora);
     if (!est.enMarcha) { ultimoSegundo = -1; return; }
     var quedan = Math.ceil(est.restanteMs / 1000);
     if (quedan === ultimoSegundo) return;
     ultimoSegundo = quedan;
-    if (prefs.cuentaAtras && quedan >= 1 && quedan <= 3) Avisos.senal("cuentaAtras");
+    if (quedan < 1 || quedan > prefs.cuentaAtrasSeg) return;
+    Avisos.senal(quedan === 1 ? "cuentaAtrasFinal" : "cuentaAtras");
   }
 
   function refrescarTitulo(ahora) {
@@ -814,7 +825,7 @@
     document.getElementById("ajustesDuraciones").innerHTML =
       window.CONTROLES_TIEMPO.map(filaAjuste).join("");
     document.getElementById("ajustesSonido").innerHTML =
-      ["volumen", "repeticiones"].map(filaAjuste).join("");
+      window.CONTROLES_SONIDO.map(filaAjuste).join("");
 
     document.getElementById("presets").innerHTML = window.PRESETS.map(function (p) {
       var igual = Object.keys(p.cfg).every(function (k) { return prefs[k] === p.cfg[k]; });
@@ -835,7 +846,6 @@
     document.getElementById("chkAutoEnfoque").checked = prefs.autoEnfoque;
     document.getElementById("chkSonido").checked = prefs.sonido;
     document.getElementById("chkVoz").checked = prefs.voz;
-    document.getElementById("chkCuentaAtras").checked = prefs.cuentaAtras;
     document.getElementById("chkTicTac").checked = prefs.tictac;
     document.getElementById("chkVibrar").checked = prefs.vibrar;
     document.getElementById("chkPantalla").checked = prefs.pantalla;
@@ -933,9 +943,17 @@
 
       if (b.id === "btnProbar") {
         Avisos.desbloquear();
-        Avisos.alarma();
+        var dura = Avisos.probar();
         Avisos.vibrar("finEnfoque");
-        Voz.decir("Así te voy a avisar.");
+        document.getElementById("notaProbar").textContent =
+          prefs.cuentaAtrasSeg > 0
+            ? "Sonando: " + prefs.cuentaAtrasSeg + " s de cuenta atrás y después la alarma, " +
+              Math.round(dura) + " s en total. Toca la pantalla para callarla."
+            : "Sonando la alarma, " + Math.round(dura) + " s. Toca la pantalla para callarla.";
+        /* La voz se deja para el final, o pisa la cuenta atrás */
+        setTimeout(function () {
+          Voz.decir("Así te voy a avisar cuando termine el pomodoro.");
+        }, Math.max(0, prefs.cuentaAtrasSeg * 1000));
         return;
       }
 
@@ -969,7 +987,7 @@
       if (c.type !== "checkbox") return;
       var mapa = {
         chkAutoDescanso: "autoDescanso", chkAutoEnfoque: "autoEnfoque",
-        chkSonido: "sonido", chkVoz: "voz", chkCuentaAtras: "cuentaAtras",
+        chkSonido: "sonido", chkVoz: "voz",
         chkTicTac: "tictac", chkVibrar: "vibrar", chkPantalla: "pantalla"
       };
       var k = mapa[c.id];

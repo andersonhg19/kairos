@@ -374,8 +374,9 @@ comprobar(!$("#panelAjustes").hidden, "el panel se abre");
 igual($("#btnAjustes").getAttribute("aria-expanded"), "true", "y lo dice a quien no lo ve");
 igual($$("[data-preset]").length, window.PRESETS.length, "están todos los preajustes");
 igual($$("[data-sonido]").length, window.SONIDOS.length, "están todos los sonidos");
-igual($$(".fila-ajuste").length, window.CONTROLES_TIEMPO.length + 2,
-  "faltan controles: los de tiempo más volumen y repeticiones");
+igual($$(".fila-ajuste").length,
+  window.CONTROLES_TIEMPO.length + window.CONTROLES_SONIDO.length,
+  "faltan controles: los de tiempo y los de sonido");
 
 /* Preajuste */
 pulsar('[data-preset="hondo"]');
@@ -456,8 +457,9 @@ pulsar('[data-sonido="timbre"]');
 igual(window.Guardado.prefs().sonidoClave, "timbre", "se puede elegir otro sonido");
 igual($('[data-sonido="timbre"]').getAttribute("aria-pressed"), "true", "y queda marcado");
 
+const volumenAntes = window.Guardado.prefs().volumen;
 pulsar('[data-campo="volumen"][data-delta="-1"]');
-comprobar(window.Guardado.prefs().volumen < 70, "el volumen baja");
+comprobar(window.Guardado.prefs().volumen < volumenAntes, "el volumen baja");
 for (let i = 0; i < 20; i++) pulsar('[data-campo="volumen"][data-delta="-1"]');
 igual(window.Guardado.prefs().volumen, 0, "y llega a cero sin pasarse");
 for (let i = 0; i < 20; i++) pulsar('[data-campo="volumen"][data-delta="1"]');

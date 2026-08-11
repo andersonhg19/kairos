@@ -101,6 +101,20 @@ El **tic-tac** se programa contra el reloj del `AudioContext` con medio segundo 
 adelanto, no con `setInterval`: en una pestaña de fondo un `setInterval` se
 ralentiza a uno por segundo y el tic-tac cojearía.
 
+**La misma lección, otra vez, en la v2.** La cuenta atrás «funcionaba»: sonaban
+sus tres avisos, y la prueba que los contaba pasaba. Pero duraban **100 ms con
+amplitud 0,19**, senoidal: un chasquido. Anderson oyó «un pitido en el último
+segundo». Contar avisos no es medirlos. Ahora `prueba-avisos.js` comprueba
+también la **duración de cada uno** (mínimo 150 ms) y que el último cambie de tono.
+
+Para que suene fuerte de verdad, todo pasa por un **compresor**
+(`DynamicsCompressorNode`) antes del altavoz. Una senoidal de un oscilador ya
+sale al máximo —solo se puede atenuar—, así que sin compresor hay que bajar
+todas las notas para que la campana de cuatro voces no sature, y el aviso acaba
+flojo. Con él se puede programar cada nota a 0,9 sin distorsionar. Las señales
+cortas usan **onda triangular**: tiene armónicos y se oye mucho más que una
+senoidal del mismo pico en el altavoz de un portátil.
+
 ## Reglas del método que están en el código
 
 No son adornos; son la diferencia entre un cronómetro y el método:

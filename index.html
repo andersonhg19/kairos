@@ -70,20 +70,20 @@
     <div id="ajustesSonido"></div>
 
     <div class="fila-botones">
-      <button class="btn-ajuste btn-probar" id="btnProbar">🔊 Probar el aviso</button>
+      <button class="btn-ajuste btn-probar" id="btnProbar">🔊 Probar el aviso completo</button>
     </div>
+    <p class="nota-ajuste" id="notaProbar" aria-live="polite">
+      Suena la cuenta atrás y después la alarma, exactamente como al terminar
+      un pomodoro. <strong>Se calla en cuanto tocas la pantalla.</strong>
+    </p>
     <p class="nota-ajuste">
-      Pruébalo antes de fiarte de él. Suena las veces que digas arriba y
-      <strong>se calla en cuanto tocas la pantalla</strong>.
+      La cuenta atrás son pitidos, uno por segundo, antes de que termine la
+      fase; el último suena más agudo. Ponla en 0 para apagarla.
     </p>
 
     <label class="interruptor">
       <input type="checkbox" id="chkVoz">
       <span>Avisar también por voz («Pomodoro terminado. Descansa.»)</span>
-    </label>
-    <label class="interruptor">
-      <input type="checkbox" id="chkCuentaAtras">
-      <span>Marcar los últimos 3 segundos de cada fase</span>
     </label>
     <label class="interruptor">
       <input type="checkbox" id="chkTicTac">

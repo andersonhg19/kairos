@@ -33,10 +33,18 @@ const sw = fs.readFileSync(swPath, "utf8");
 const lista = "var ARCHIVOS = [\n" +
   archivos.map(f => '  "' + f + '"').join(",\n") + "\n];";
 
-const nuevo = sw.replace(/var ARCHIVOS = \[[\s\S]*?\];/, lista);
-if (nuevo === sw) {
+/* Ojo: «no cambió nada» y «no encontré la lista» son cosas distintas.
+   Compararlas por igualdad daba un error falso cada vez que se corría dos
+   veces seguidas sin añadir archivos. */
+const patron = /var ARCHIVOS = \[[\s\S]*?\];/;
+if (!patron.test(sw)) {
   console.error("No se encontro la lista ARCHIVOS en sw.js");
   process.exit(1);
 }
-fs.writeFileSync(swPath, nuevo);
-console.log("sw.js actualizado con " + archivos.length + " entradas.");
+const nuevo = sw.replace(patron, lista);
+if (nuevo === sw) {
+  console.log("sw.js ya estaba al dia: " + archivos.length + " entradas.");
+} else {
+  fs.writeFileSync(swPath, nuevo);
+  console.log("sw.js actualizado con " + archivos.length + " entradas.");
+}

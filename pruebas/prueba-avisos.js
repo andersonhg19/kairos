@@ -255,29 +255,61 @@ const RELOJ = () => {
   }
 
   /* ============================================================
-     7. Cuenta atrás en los últimos segundos
+     7. Cuenta atrás: un pitido por segundo, los que se pidan
+
+     Es lo que falló en la v2: sonaban tres, pero de 100 ms y flojos.
+     Aquí no basta con contarlos: se mide también cuánto dura cada uno,
+     porque un aviso de 100 ms no lo oye nadie.
      ============================================================ */
-  {
-    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtras: true });
+  for (const segundos of [3, 5]) {
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtrasSeg: segundos });
     await pagina.click('[data-accion="empezar"]');
-    /* Se coloca el reloj a 3,5 s del final y se deja correr de verdad */
-    await pagina.evaluate(() => { window.__salto += 5 * 60000 - 3500; });
+    /* Se coloca el reloj justo antes del tramo y se deja correr de verdad */
+    await pagina.evaluate(s => { window.__salto += 5 * 60000 - (s * 1000 + 600); }, segundos);
     await limpiar(pagina);
-    await pagina.waitForTimeout(3300);
-    const antes = await resumen(pagina);
-    M.comprobar(antes.total >= 2,
-      "deberían sonar los últimos segundos, sonaron " + antes.total + " avisos");
-    M.comprobar(antes.frecuencias.every(f => f === 1320),
-      "la cuenta atrás debería usar su propia señal, no la alarma");
+    await pagina.waitForTimeout(segundos * 1000 + 400);
+
+    const r = await resumen(pagina);
+    M.igual(r.total, segundos,
+      "con cuenta atrás de " + segundos + " s deberían sonar " + segundos + " pitidos");
+
+    const duraciones = await pagina.evaluate(() =>
+      window.__audio.notas.map(n => +((n.fin || n.inicio) - n.inicio).toFixed(3)));
+    M.comprobar(duraciones.every(d => d >= 0.15),
+      "cada pitido tiene que durar al menos 150 ms; duraron " + duraciones.join(", ") + " s");
+
+    /* El último cambia de tono: si no, son N pitidos iguales y no se sabe
+       cuál era el último. */
+    const fs = r.frecuencias;
+    M.comprobar(fs[fs.length - 1] !== fs[0],
+      "el último pitido debería sonar distinto: " + fs.join(", "));
+    M.comprobar(fs.slice(0, -1).every(f => f === fs[0]),
+      "los pitidos anteriores al último deberían ser todos iguales: " + fs.join(", "));
     await contexto.close();
   }
   {
-    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtras: false });
+    const { contexto, pagina } = await abrir({ enfoque: 5, cuentaAtrasSeg: 0 });
     await pagina.click('[data-accion="empezar"]');
     await pagina.evaluate(() => { window.__salto += 5 * 60000 - 3500; });
     await limpiar(pagina);
     await pagina.waitForTimeout(3000);
-    M.igual((await resumen(pagina)).total, 0, "con la cuenta atrás apagada no debería sonar nada");
+    M.igual((await resumen(pagina)).total, 0, "con la cuenta atrás en 0 no debería sonar nada");
+    await contexto.close();
+  }
+
+  /* ============================================================
+     7b. El pitido de arranque no se monta encima de la alarma
+     ============================================================ */
+  {
+    const { contexto, pagina } = await abrir({ cuentaAtrasSeg: 0, sonidoClave: "pitido",
+                                              repeticiones: 1 });
+    await pagina.click('[data-accion="empezar"]');
+    await limpiar(pagina);
+    await avanzar(pagina, 26);          /* termina y encadena el descanso */
+    await pagina.waitForTimeout(250);
+    const r = await resumen(pagina);
+    M.comprobar(r.frecuencias.every(f => f === 1000),
+      "al encadenar, el pitido de arranque enturbia la alarma: " + r.frecuencias.join(", "));
     await contexto.close();
   }
 
@@ -323,18 +355,23 @@ const RELOJ = () => {
         pomodoro, si el sonido le funciona.
      ============================================================ */
   {
-    const { contexto, pagina, errores } = await abrir();
+    const { contexto, pagina, errores } = await abrir({ cuentaAtrasSeg: 5 });
     await pagina.click("#btnAjustes");
     await limpiar(pagina);
     await pagina.click("#btnProbar");
-    await pagina.waitForTimeout(200);
+    await pagina.waitForTimeout(300);
     const prueba = await resumen(pagina);
     M.comprobar(prueba.total > 0, "el botón Probar no suena");
-    M.comprobar(prueba.duracion >= 4,
-      "lo que suena al probar (" + prueba.duracion.toFixed(2) + " s) tiene que durar " +
-      "lo mismo que el aviso real, o la prueba engaña");
-    M.comprobar((await pagina.evaluate(() => window.__dicho.length)) > 0,
-      "probar debería enseñar también cómo suena la voz");
+    /* Probar tiene que sonar EXACTAMENTE como el final de un pomodoro:
+       los 5 s de cuenta atrás y detrás la alarma. Si probara solo la
+       alarma, la prueba engañaría justo en lo que se quiere comprobar. */
+    M.comprobar(prueba.frecuencias.filter(f => f === 880).length >= 4,
+      "al probar debería sonar también la cuenta atrás, no solo la alarma");
+    M.comprobar(prueba.duracion >= 5 + 4,
+      "probar dura " + prueba.duracion.toFixed(2) + " s: tiene que cubrir la cuenta " +
+      "atrás (5 s) y la alarma entera");
+    M.comprobar(/cuenta atrás/i.test(await pagina.textContent("#notaProbar")),
+      "debería explicarse por escrito qué se está oyendo");
     M.igual(errores.length, 0, "errores en consola: " + errores.join(" | "));
     await contexto.close();
   }
